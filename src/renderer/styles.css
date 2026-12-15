@@ -162,7 +162,7 @@ nav { display: grid; gap: 4px; }
 .danger-action { color: #a61b13; }
 .toolbar p { margin: 4px 0 0; color: #6c7887; font-size: 13px; }
 .mail-toolbar-shortcuts { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 7px; min-height: 43px; padding: 6px 18px; overflow-x: auto; border-bottom: 1px solid #dfe4ea; background: var(--skin-surface-soft); }
-.mail-toolbar-shortcuts:empty { display: none; }
+.mail-toolbar-shortcuts:empty::before { color: var(--skin-text-muted); font-size: 11px; content: "Clic droit pour ajouter des boutons"; opacity: .75; }
 .mail-toolbar-shortcut { display: inline-flex; width: auto; min-height: 30px; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--skin-border); color: var(--skin-text); background: var(--skin-surface); font-size: 12px; white-space: nowrap; }
 .mail-toolbar-shortcut:hover, .mail-toolbar-shortcut.active { border-color: var(--accent-strong); color: var(--accent-ink); background: var(--accent-soft); }
 .mail-toolbar-shortcut:disabled { cursor: not-allowed; opacity: .5; }

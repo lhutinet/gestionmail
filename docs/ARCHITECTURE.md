@@ -71,7 +71,7 @@ Les fenêtres utilisent `contextIsolation: true`, `nodeIntegration: false` et `s
 
 `src/renderer/index.html` définit l'interface principale et une CSP restrictive. `src/renderer/app.js` maintient l'état d'interface, charge comptes et données via le preload, gère la navigation, la rédaction, la recherche, les dossiers, les paramètres et les boîtes de dialogue. Il ne dispose pas d'un accès Node direct.
 
-`message-window.html`, `message-window.js` et `message-window.css` constituent une fenêtre de lecture séparée, utilisant la même frontière IPC.
+`message-window.html`, `message-window.js` et `message-window.css` constituent une fenêtre de lecture séparée, utilisant la même frontière IPC. Ses actions Répondre et Transférer demandent explicitement à la fenêtre principale d’ouvrir le rédacteur avec des champs validés par le processus principal.
 
 La boîte à idées utilise également cette frontière : `idea-service.js` utilise par défaut l’API publique `https://idees.digitalh.fr`. Une propriété `ideasApiUrl` dans `%ProgramData%\Monmail\machine.json` peut remplacer cette adresse pour un environnement particulier. Le service impose HTTPS hors développement local et effectue les appels réseau depuis le processus principal. Le poste d’amorçage possède un jeton séparé dans `%ProgramData%\Monmail\ideas-admin-token` pour définir le mot de passe administrateur. Les autres postes obtiennent après connexion un jeton de session conservé uniquement en mémoire. Aucun accès PostgreSQL ni secret de base n'est exposé au renderer.
 
@@ -104,6 +104,8 @@ La base SQLite contient notamment les messages, pièces jointes, dossiers locaux
 Après un envoi SMTP, le processus principal transmet au renderer les destinataires acceptés et refusés. La copie locale dans le dossier système `Envoyés` est enregistrée avec la base SQLite et le fichier EML traités comme une seule opération ; son échec est distingué de l'envoi déjà accepté afin d'éviter un renvoi accidentel. Le renderer ouvre cette copie après le succès. Monmail n'ajoute pas automatiquement une seconde copie au dossier IMAP distant, certains fournisseurs le faisant déjà eux-mêmes.
 
 Les opérations distantes de dossiers et de messages nécessitent IMAP. POP3 est limité par la nature du protocole et ne fournit pas ces capacités de classement serveur.
+
+La mise à la corbeille et la suppression définitive groupées envoient les identifiants IMAP de chaque dossier source en une seule commande. Le cache local est actualisé pour les lots acceptés par le serveur.
 
 `oauth-service.js` prend en charge Google et Microsoft avec OAuth2 PKCE. Le navigateur système est ouvert et le retour se fait sur un serveur HTTP temporaire lié à `127.0.0.1`. Les endpoints Google et Microsoft, les serveurs IMAP/POP3/SMTP configurés par l'utilisateur et GitHub Releases sont les services externes identifiés.
 

@@ -296,6 +296,17 @@
         <div class="dialog-actions"><button id="cancel-local-folder" class="icon-action" type="button" title="Annuler" aria-label="Annuler">×</button><button class="primary icon-action" type="submit" title="Créer le dossier" aria-label="Créer le dossier">📁＋</button></div>
       </form>
     </dialog>
+    <dialog id="server-folder-dialog" class="small-dialog">
+      <form id="server-folder-form" method="dialog">
+        <div class="dialog-heading">
+          <div><h2>Nouveau dossier serveur</h2><p>Le dossier sera créé dans la boîte mail d’origine.</p></div>
+          <button id="close-server-folder" class="icon-button" type="button" aria-label="Fermer">×</button>
+        </div>
+        <label>Nom du dossier<input id="server-folder-name" name="name" maxlength="80" required placeholder="Archives"></label>
+        <p id="server-folder-error" class="form-error" role="alert"></p>
+        <div class="dialog-actions"><button id="cancel-server-folder" class="icon-action" type="button" title="Annuler" aria-label="Annuler">×</button><button class="primary icon-action" type="submit" title="Créer le dossier" aria-label="Créer le dossier">📁＋</button></div>
+      </form>
+    </dialog>
     <dialog id="contacts-dialog" class="contacts-dialog">
       <div class="contacts-panel">
         <div class="dialog-heading">

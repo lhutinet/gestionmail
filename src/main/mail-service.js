@@ -204,16 +204,30 @@ async function setRemoteReadState(account, reference, isRead) {
 }
 
 async function moveRemoteMessage(account, reference, destination) {
-  if (account.protocol !== 'imap') throw new Error('Le déplacement dans les dossiers nécessite un compte IMAP.');
   if (!String(destination || '').trim()) throw new Error('Dossier de destination introuvable.');
+  return applyRemoteMessageBatch(account, [reference], destination);
+}
+
+async function applyRemoteMessageBatch(account, references, destination = null) {
+  if (account.protocol !== 'imap') throw new Error('Cette opération nécessite un compte IMAP.');
+  const folder = references[0]?.folder;
+  if (!folder || references.some((reference) => reference.folder !== folder)) {
+    throw new Error('Les messages doivent appartenir au même dossier.');
+  }
+  const uidSet = references.map(imapUid).join(',');
   const client = imapClient(account);
   await client.connect();
   let lock;
   try {
-    lock = await client.getMailboxLock(reference.folder);
-    const moved = await client.messageMove(imapUid(reference), destination, { uid: true });
-    if (!moved) throw new Error('Le serveur a refusé le déplacement du message.');
-    return { moved: true };
+    lock = await client.getMailboxLock(folder);
+    if (destination !== null) {
+      const moved = await client.messageMove(uidSet, destination, { uid: true });
+      if (!moved) throw new Error('Le serveur a refusé le déplacement des messages.');
+      return { moved: true };
+    }
+    const deleted = await client.messageDelete(uidSet, { uid: true });
+    if (!deleted) throw new Error('Le serveur a refusé la suppression définitive des messages.');
+    return { deleted: true };
   } finally {
     if (lock) lock.release();
     await client.logout().catch(() => undefined);
@@ -238,19 +252,7 @@ async function copyRemoteMessage(account, reference, destination) {
 }
 
 async function deleteRemoteMessage(account, reference) {
-  if (account.protocol !== 'imap') throw new Error('La suppression sur le serveur nécessite un compte IMAP.');
-  const client = imapClient(account);
-  await client.connect();
-  let lock;
-  try {
-    lock = await client.getMailboxLock(reference.folder);
-    const deleted = await client.messageDelete(imapUid(reference), { uid: true });
-    if (!deleted) throw new Error('Le serveur a refusé la suppression définitive du message.');
-    return { deleted: true };
-  } finally {
-    if (lock) lock.release();
-    await client.logout().catch(() => undefined);
-  }
+  return applyRemoteMessageBatch(account, [reference]);
 }
 
 async function createRemoteFolder(account, folderPath) {
@@ -356,6 +358,7 @@ module.exports = {
   createRemoteFolder,
   deleteRemoteFolder,
   deleteRemoteMessage,
+  applyRemoteMessageBatch,
   listFolders,
   moveRemoteMessage,
   renameRemoteFolder,

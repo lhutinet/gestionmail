@@ -36,6 +36,12 @@ contextBridge.exposeInMainWorld('gestionMail', {
   saveDraft: (draft) => ipcRenderer.invoke('drafts:save', draft),
   deleteDraft: (draftId) => ipcRenderer.invoke('drafts:delete', draftId),
   getComposerData: (accountId) => ipcRenderer.invoke('composer:get-data', accountId),
+  requestComposer: (prefill) => ipcRenderer.invoke('composer:open', prefill),
+  onComposerRequested: (callback) => {
+    const listener = (_event, prefill) => callback(prefill);
+    ipcRenderer.on('composer:open', listener);
+    return () => ipcRenderer.removeListener('composer:open', listener);
+  },
   saveSignature: (accountId, html) => ipcRenderer.invoke('composer:save-signature', accountId, html),
   saveTemplate: (template) => ipcRenderer.invoke('composer:save-template', template),
   deleteTemplate: (templateId) => ipcRenderer.invoke('composer:delete-template', templateId),
@@ -75,6 +81,8 @@ contextBridge.exposeInMainWorld('gestionMail', {
   moveMessage: (messageId, destination) => ipcRenderer.invoke('messages:move', messageId, destination),
   copyRemoteMessage: (messageId, destination) => ipcRenderer.invoke('messages:copy-remote', messageId, destination),
   deleteRemoteMessage: (messageId) => ipcRenderer.invoke('messages:delete-remote', messageId),
+  trashRemoteMessages: (accountId, messageIds, trashPath, permanent) =>
+    ipcRenderer.invoke('messages:trash-batch', accountId, messageIds, trashPath, permanent),
   deleteLocalMessage: (messageId) => ipcRenderer.invoke('messages:delete-local', messageId),
   chooseAttachments: () => ipcRenderer.invoke('attachments:choose'),
   getDroppedFilePath: (file) => webUtils.getPathForFile(file),

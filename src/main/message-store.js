@@ -380,7 +380,7 @@ function storeMessage(message) {
 
 function listMessages(accountId, folder = 'INBOX', limit = 100) {
   return db().prepare(`
-    SELECT id, account_id AS accountId, subject, sender, recipients,
+    SELECT id, account_id AS accountId, folder, subject, sender, recipients,
            received_at AS receivedAt, preview, is_read AS isRead,
            (SELECT COUNT(*) FROM attachments WHERE message_id = messages.id) AS attachmentCount
       FROM messages

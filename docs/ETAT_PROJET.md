@@ -30,8 +30,8 @@ Le 9 novembre 2026, `npm.cmd run check` et `npm.cmd run smoke` ont réussi avec 
 
 ## Travail terminé ou intégré
 
-- La version déclarée est `1.0.5`.
-- `TODO.md` et `todos.json` contiennent 11 tâches terminées et 2 tâches ouvertes issues de la boîte à idées, implémentées dans le code de la version 1.0.5 et conservées ouvertes jusqu’à validation de la Release installée.
+- La version déclarée est `1.0.6`. Elle améliore la suppression groupée IMAP et rétablit le raccourci Suppr lorsque la dernière case cochée garde le focus.
+- `TODO.md` et `todos.json` contiennent 19 tâches terminées et aucune tâche ouverte. Les derniers retours traités couvrent les actions Répondre et Transférer visibles dans les deux lecteurs de message, ainsi que la création fiable de dossiers IMAP depuis une boîte de dialogue Monmail.
 - Les derniers commits intègrent notamment la publication 1.0.x, la TODO locale, la sécurité IMAP, la lecture HTML, les liens de courriels et les apparences personnalisables.
 - Le workflow de Release Windows est en place pour les tags `v*`.
 - L'installateur NSIS et la version portable x64 sont configurés dans `package.json`.

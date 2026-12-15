@@ -1,6 +1,6 @@
 # TODO Monmail
 
-Total : 13 — Ouvertes : 2 — Terminées : 11
+Total : 19 — Ouvertes : 0 — Terminées : 19
 
 - [x] **Rédaction** — Brouillons automatiques et protection contre la fermeture
 - [x] **Messagerie** — Conserver les messages envoyés
@@ -13,5 +13,11 @@ Total : 13 — Ouvertes : 2 — Terminées : 11
 - [x] **Général** — permettre de deplacer l'ordre des  favoris en glisser deplacer
 - [x] **Général** — mettre le bouton fichier attacher en haut du mail et mieux faire le html
 - [x] **Général** — faire une copie des mail envoyer dans envoyé
-- [ ] **Général** — contact
-- [ ] **Général** — Installation silencieuse des mises à jour
+- [x] **Général** — Installation silencieuse des mises à jour
+- [x] **Général** — contact
+- [x] **Général** — bouton
+- [x] **Général** — icon
+- [x] **Général** — touche transfère
+- [x] **Général** — réponse mail
+- [x] **Général** — cree dossier
+- [x] **Général** — impossible de cree un dossier  ( dans boite bbox)prompt non pris en compte

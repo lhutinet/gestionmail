@@ -31,7 +31,7 @@ const { deleteTemplate, getComposerData, saveSignature, saveTemplate } = require
 const { applyPendingRestore, createBackup, scheduleRestore } = require('./backup-store');
 const { authorizeOAuth } = require('./oauth-service');
 const {
-  copyRemoteMessage, createRemoteFolder, deleteRemoteFolder, deleteRemoteMessage, listFolders, moveRemoteMessage, renameRemoteFolder, sendMessage, setRemoteReadState,
+  applyRemoteMessageBatch, copyRemoteMessage, createRemoteFolder, deleteRemoteFolder, deleteRemoteMessage, listFolders, moveRemoteMessage, renameRemoteFolder, sendMessage, setRemoteReadState,
   syncAccount, testConfiguration
 } = require('./mail-service');
 const isSmokeTest = process.argv.includes('--smoke-test');
@@ -505,6 +505,9 @@ function createWindow() {
           const settingsButton = document.querySelector('#settings-button');
           settingsButton.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }));
           const buttonContextLabels = [...document.querySelectorAll('.context-menu button')].map((button) => button.textContent);
+          const shortcutToolbar = document.querySelector('#mail-toolbar-shortcuts');
+          shortcutToolbar.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 55, clientY: 55 }));
+          const toolbarContextLabels = [...document.querySelectorAll('.context-menu button')].map((button) => button.textContent);
           const rootStyle = document.documentElement.style;
           const previousAccountId = selectedAccountId;
           selectedAccountId = '__favorites_smoke__';
@@ -518,6 +521,7 @@ function createWindow() {
             contextLabels,
             editorContextLabels,
             buttonContextLabels,
+            toolbarContextLabels,
             interfaceColor: rootStyle.getPropertyValue('--accent-color').trim(),
             interfaceContrast: rootStyle.getPropertyValue('--accent-contrast').trim(),
             interfaceSoft: rootStyle.getPropertyValue('--accent-soft').trim(),
@@ -541,6 +545,9 @@ function createWindow() {
           !colorResult.editorContextLabels.includes('Gras') ||
           !colorResult.editorContextLabels.includes('Liste à puces') ||
           !colorResult.buttonContextLabels.includes('Rechercher les mises à jour') ||
+          !colorResult.toolbarContextLabels.some((label) => label.endsWith('Boîte de réception')) ||
+          !colorResult.toolbarContextLabels.some((label) => label.endsWith('Contacts')) ||
+          !colorResult.toolbarContextLabels.includes('Réinitialiser la barre') ||
           colorResult.interfaceColor !== '#d04f85' ||
           colorResult.interfaceFontSize !== '12px' ||
           colorResult.interfaceSkin !== 'graphite' ||
@@ -553,6 +560,32 @@ function createWindow() {
           JSON.stringify(colorResult.favoriteOrder) !== JSON.stringify(['INBOX', 'Archives'])
         ) {
           throw new Error(`Couleur non appliquée dans l'éditeur : ${JSON.stringify(colorResult)}`);
+        }
+        const shortcutResult = await window.webContents.executeJavaScript(`(() => {
+          const originalTrash = moveMessagesToTrash;
+          const calls = [];
+          moveMessagesToTrash = async (ids) => { calls.push(ids); };
+          try {
+            messages = [
+              { id: 'test-suppr-1', subject: 'Premier message' },
+              { id: 'test-suppr-2', subject: 'Second message' }
+            ];
+            renderMessages();
+            const checkboxes = [...messageList.querySelectorAll('input[type="checkbox"]')];
+            for (const checkbox of checkboxes) checkbox.click();
+            const textDelete = new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true });
+            searchInput.dispatchEvent(textDelete);
+            const selectionDelete = new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true });
+            checkboxes[1].focus();
+            document.activeElement.dispatchEvent(selectionDelete);
+            return { calls, textProtected: !textDelete.defaultPrevented, selectionHandled: selectionDelete.defaultPrevented };
+          } finally {
+            moveMessagesToTrash = originalTrash;
+          }
+        })()`);
+        if (!shortcutResult.textProtected || !shortcutResult.selectionHandled ||
+            JSON.stringify(shortcutResult.calls) !== JSON.stringify([['test-suppr-1', 'test-suppr-2']])) {
+          throw new Error('Échec du raccourci Suppr pour une sélection multiple.');
         }
       } catch (error) {
         console.error(error);
@@ -752,9 +785,11 @@ app.whenReady().then(async () => {
       if (duplicatedTree.folderCount !== 1 || listMessages('__local__', `local:${duplicatedTree.folder.id}`).length !== 1) throw new Error('Échec de la duplication d’un dossier local.');
       const advancedResults = searchMessages({ sender: 'exemple.test', hasAttachments: true, readState: 'read' });
       if (!advancedResults.some((message) => message.id === '__smoke__:test') || !advancedResults.every((message) => message.attachmentCount > 0)) throw new Error('Échec de la recherche avancée.');
+      const unreadBefore = countUnreadMessages();
       setMessageRead(localCopy.id, false);
-      if (countUnreadMessages() < 1) throw new Error('Échec du compteur de messages non lus.');
+      if (countUnreadMessages() !== unreadBefore + 1) throw new Error('Échec du compteur de messages non lus.');
       setMessageRead(localCopy.id, true);
+      if (countUnreadMessages() !== unreadBefore) throw new Error('Le compteur non lu inclut encore un message marqué comme lu.');
       deleteLocalFolderTree(duplicatedTree.folder.id);
       const copiedFolder = copyStoredFolderToLocal('__smoke__', 'INBOX', 'Dossier complet test');
       if (
@@ -1062,6 +1097,23 @@ app.whenReady().then(async () => {
   ipcMain.handle('drafts:save', (_event, draft) => saveDraft(draft));
   ipcMain.handle('drafts:delete', (_event, draftId) => deleteDraft(draftId));
   ipcMain.handle('composer:get-data', (_event, accountId) => getComposerData(accountId));
+  ipcMain.handle('composer:open', (_event, prefill = {}) => {
+    const values = prefill && typeof prefill === 'object' ? prefill : {};
+    const safePrefill = {
+      accountId: String(values.accountId || '').slice(0, 200),
+      to: String(values.to || '').slice(0, 4000),
+      cc: String(values.cc || '').slice(0, 4000),
+      subject: String(values.subject || '').slice(0, 1000),
+      body: String(values.body || '').slice(0, 500000)
+    };
+    showMainWindow();
+    const sendComposerRequest = () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('composer:open', safePrefill);
+    };
+    if (mainWindow.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', sendComposerRequest);
+    else sendComposerRequest();
+    return { opened: true };
+  });
   ipcMain.handle('composer:save-signature', (_event, accountId, html) => saveSignature(accountId, html));
   ipcMain.handle('composer:save-template', (_event, template) => saveTemplate(template));
   ipcMain.handle('composer:delete-template', (_event, templateId) => deleteTemplate(templateId));
@@ -1262,6 +1314,44 @@ app.whenReady().then(async () => {
     removeLocalMessage(messageId);
     updateUnreadBadge();
     return { deleted: true };
+  });
+  ipcMain.handle('messages:trash-batch', async (_event, accountId, messageIds, trashPath, permanent) => {
+    if (typeof accountId !== 'string' || !accountId || accountId === '__local__' ||
+        typeof trashPath !== 'string' || !trashPath.trim() || typeof permanent !== 'boolean' ||
+        !Array.isArray(messageIds) || !messageIds.length || messageIds.length > 500 ||
+        messageIds.some((id) => typeof id !== 'string' || !id)) {
+      throw new Error('Sélection de messages ou corbeille invalide.');
+    }
+    const groups = new Map();
+    for (const id of new Set(messageIds)) {
+      const reference = getMessageReference(id);
+      if (reference.accountId !== accountId || (reference.folder === trashPath) !== permanent) {
+        throw new Error('La sélection a changé. Vérifiez le compte et le dossier des messages.');
+      }
+      if (!groups.has(reference.folder)) groups.set(reference.folder, []);
+      groups.get(reference.folder).push(reference);
+    }
+    const account = await getAccountWithPassword(accountId);
+    const processedIds = [];
+    const errors = [];
+    for (const references of groups.values()) {
+      try {
+        await applyRemoteMessageBatch(account, references, permanent ? null : trashPath);
+      } catch (error) {
+        errors.push(error.message);
+        continue;
+      }
+      for (const { id } of references) {
+        processedIds.push(id);
+        try {
+          removeLocalMessage(id);
+        } catch (error) {
+          errors.push(`Message traité sur le serveur, mais cache local non actualisé : ${error.message}`);
+        }
+      }
+    }
+    if (processedIds.length) updateUnreadBadge();
+    return { processedIds, errors };
   });
   ipcMain.handle('attachments:choose', async (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender);

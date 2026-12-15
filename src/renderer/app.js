@@ -72,6 +72,10 @@ const localFolderDialog = document.querySelector('#local-folder-dialog');
 const localFolderForm = document.querySelector('#local-folder-form');
 const localFolderName = document.querySelector('#local-folder-name');
 const localFolderError = document.querySelector('#local-folder-error');
+const serverFolderDialog = document.querySelector('#server-folder-dialog');
+const serverFolderForm = document.querySelector('#server-folder-form');
+const serverFolderName = document.querySelector('#server-folder-name');
+const serverFolderError = document.querySelector('#server-folder-error');
 const settingsDialog = document.querySelector('#settings-dialog');
 const settingsForm = document.querySelector('#settings-form');
 const settingsError = document.querySelector('#settings-error');
@@ -150,10 +154,12 @@ let lastAppliedComposeColor = null;
 let lastAppliedComposeBackground = null;
 let composerData = { signature: '', templates: [] };
 let syncInProgress = false;
+let trashInProgress = false;
 let viewingLocal = false;
 let messageToCopy = null;
 let localFolderResolver = null;
 let localFolderParentId = null;
+let serverFolderParent = null;
 let folderCopyInProgress = false;
 let contacts = [];
 let contactGroups = [];
@@ -419,7 +425,9 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') closeContextMenu();
   if (event.key !== 'Delete' || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
   const target = event.target;
-  if (document.querySelector('dialog[open]') || target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  const messageCheckbox = target?.matches?.('#message-list .message-select-controls input[type="checkbox"]');
+  if (document.querySelector('dialog[open]') ||
+      (!messageCheckbox && target?.closest?.('input, textarea, select, [contenteditable="true"]'))) return;
   const ids = selectedMessageIds.size ? [...selectedMessageIds] : (openedMessageId ? [openedMessageId] : []);
   if (!ids.length) return;
   event.preventDefault();
@@ -2087,6 +2095,15 @@ async function openComposer(prefill = {}) {
   suspendDraftAutosave = false;
 }
 
+window.gestionMail.onComposerRequested(async (prefill = {}) => {
+  try {
+    if (prefill.accountId && prefill.accountId !== selectedAccountId) await selectAccount(prefill.accountId);
+    await openComposer(prefill);
+  } catch (error) {
+    statusLine.textContent = `Impossible d’ouvrir la rédaction : ${readableError(error)}`;
+  }
+});
+
 function renderAccounts() {
   accountSelector.replaceChildren();
   const placeholder = document.createElement('option');
@@ -2328,7 +2345,8 @@ function enableServerFolderDrop(element, folder) {
 }
 
 function activeAccountUsesImap() {
-  return accounts.find((account) => account.id === selectedAccountId)?.protocol !== 'pop3';
+  const account = accounts.find((item) => item.id === selectedAccountId);
+  return Boolean(account && account.protocol !== 'pop3');
 }
 
 function serverFolderDelimiter(folder = null) {
@@ -2341,21 +2359,19 @@ async function reloadServerFolders() {
   renderBulkTargets();
 }
 
-async function createServerFolder(parentFolder = null) {
-  if (!activeAccountUsesImap()) throw new Error('La création de dossiers nécessite un compte IMAP.');
-  const delimiter = serverFolderDelimiter(parentFolder);
-  const name = window.prompt(parentFolder
-    ? `Nom du nouveau dossier dans « ${parentFolder.name || parentFolder.path} » :`
-    : 'Nom du nouveau dossier à la racine :');
-  if (name === null) return;
-  const cleanName = name.trim();
-  if (!cleanName) throw new Error('Le nom du dossier est obligatoire.');
-  if (cleanName.includes(delimiter)) throw new Error(`Le nom ne peut pas contenir « ${delimiter} ».`);
-  const folderPath = parentFolder ? `${parentFolder.path}${delimiter}${cleanName}` : cleanName;
-  statusLine.textContent = `Création de « ${folderPath} » sur le serveur…`;
-  await window.gestionMail.createRemoteFolder(selectedAccountId, folderPath);
-  await reloadServerFolders();
-  statusLine.textContent = `Dossier serveur « ${folderPath} » créé.`;
+function createServerFolder(parentFolder = null) {
+  if (!activeAccountUsesImap()) {
+    statusLine.textContent = 'La création de dossiers nécessite un compte IMAP.';
+    return;
+  }
+  serverFolderParent = parentFolder;
+  serverFolderForm.reset();
+  serverFolderError.textContent = '';
+  serverFolderDialog.querySelector('.dialog-heading p').textContent = parentFolder
+    ? `Le nouveau dossier sera créé dans « ${parentFolder.name || parentFolder.path} » sur le serveur.`
+    : 'Le nouveau dossier sera créé à la racine de la boîte mail sur le serveur.';
+  serverFolderDialog.showModal();
+  serverFolderName.focus();
 }
 
 async function renameServerFolder(folder) {
@@ -2641,11 +2657,8 @@ function toolbarFolder(kind) {
   return null;
 }
 
-function renderMailToolbarShortcuts() {
-  const configured = Array.isArray(currentSettings.toolbarShortcuts)
-    ? currentSettings.toolbarShortcuts
-    : ['inbox', 'compose', 'sent'];
-  const definitions = {
+function mailToolbarDefinitions() {
+  return {
     inbox: { icon: '▣', label: 'Boîte de réception', folder: 'inbox' },
     compose: { icon: '✉', label: 'Créer un mail', action: () => openComposer() },
     sent: { icon: '➤', label: 'Envoyés', folder: 'sent' },
@@ -2654,6 +2667,69 @@ function renderMailToolbarShortcuts() {
     sync: { icon: '↻', label: 'Actualiser', action: () => synchroniseCurrentFolder(false) },
     contacts: { icon: '♙', label: 'Contacts', action: () => openContactsDialog() }
   };
+}
+
+async function saveMailToolbarShortcuts(shortcuts, message = 'Barre de raccourcis mise à jour.') {
+  const result = await window.gestionMail.saveSettings({ toolbarShortcuts: shortcuts });
+  currentSettings = result.settings;
+  for (const input of settingsForm.querySelectorAll('input[name="toolbarShortcuts"]')) {
+    input.checked = currentSettings.toolbarShortcuts.includes(input.value);
+  }
+  renderMailToolbarShortcuts();
+  statusLine.textContent = message;
+}
+
+function showMailToolbarContextMenu(event, selectedKey = '') {
+  const definitions = mailToolbarDefinitions();
+  const configured = Array.isArray(currentSettings.toolbarShortcuts)
+    ? [...currentSettings.toolbarShortcuts]
+    : ['inbox', 'compose', 'sent'];
+  const selectedIndex = configured.indexOf(selectedKey);
+  const items = [];
+  if (selectedIndex >= 0) {
+    items.push(
+      {
+        label: 'Déplacer vers la gauche',
+        disabled: selectedIndex === 0,
+        action: () => {
+          [configured[selectedIndex - 1], configured[selectedIndex]] = [configured[selectedIndex], configured[selectedIndex - 1]];
+          return saveMailToolbarShortcuts(configured, 'Bouton déplacé vers la gauche.');
+        }
+      },
+      {
+        label: 'Déplacer vers la droite',
+        disabled: selectedIndex === configured.length - 1,
+        action: () => {
+          [configured[selectedIndex], configured[selectedIndex + 1]] = [configured[selectedIndex + 1], configured[selectedIndex]];
+          return saveMailToolbarShortcuts(configured, 'Bouton déplacé vers la droite.');
+        }
+      },
+      { separator: true }
+    );
+  }
+  for (const [key, definition] of Object.entries(definitions)) {
+    const enabled = configured.includes(key);
+    items.push({
+      label: `${enabled ? '✓' : '＋'} ${definition.label}`,
+      action: () => saveMailToolbarShortcuts(
+        enabled ? configured.filter((shortcut) => shortcut !== key) : [...configured, key],
+        enabled ? `Bouton « ${definition.label} » retiré.` : `Bouton « ${definition.label} » ajouté.`
+      )
+    });
+  }
+  items.push(
+    { separator: true },
+    { label: 'Réinitialiser la barre', action: () => saveMailToolbarShortcuts(['inbox', 'compose', 'sent'], 'Barre de raccourcis réinitialisée.') },
+    { label: 'Tous les paramètres…', action: () => openSettingsDialog() }
+  );
+  showContextMenu(event, items);
+}
+
+function renderMailToolbarShortcuts() {
+  const configured = Array.isArray(currentSettings.toolbarShortcuts)
+    ? currentSettings.toolbarShortcuts
+    : ['inbox', 'compose', 'sent'];
+  const definitions = mailToolbarDefinitions();
   mailToolbarShortcuts.replaceChildren();
   for (const key of configured) {
     const definition = definitions[key];
@@ -2662,6 +2738,7 @@ function renderMailToolbarShortcuts() {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `mail-toolbar-shortcut${folder && !viewingLocal && folder.path === selectedFolder ? ' active' : ''}`;
+    button.dataset.shortcut = key;
     button.textContent = `${definition.icon} ${folder?.name || definition.label}`;
     button.title = definition.label;
     button.disabled = !selectedAccountId || (Boolean(definition.folder) && !folder) || (key === 'sync' && (viewingLocal || syncInProgress));
@@ -2676,6 +2753,11 @@ function renderMailToolbarShortcuts() {
     mailToolbarShortcuts.append(button);
   }
 }
+
+mailToolbarShortcuts.addEventListener('contextmenu', (event) => {
+  const shortcutButton = event.target.closest('.mail-toolbar-shortcut');
+  showMailToolbarContextMenu(event, shortcutButton?.dataset.shortcut || '');
+});
 
 function localFolderTree() {
   const nodes = new Map(localFolders.map((folder) => [folder.id, { ...folder, children: [] }]));
@@ -2956,8 +3038,9 @@ function selectedMessages() {
 }
 
 async function moveMessagesToTrash(messageIds, { confirmPermanent = true } = {}) {
-  const ids = [...new Set(messageIds.map(String))];
-  const targets = ids.map((id) => messages.find((message) => message.id === id)).filter(Boolean);
+  if (trashInProgress) return;
+  const ids = new Set(messageIds.map(String));
+  const targets = messages.filter((message) => ids.has(message.id));
   if (!targets.length) throw new Error('Aucun message à supprimer.');
   const localMessages = targets.filter((message) => message.accountId === '__local__');
   const remoteMessages = targets.filter((message) => message.accountId !== '__local__');
@@ -2970,31 +3053,42 @@ async function moveMessagesToTrash(messageIds, { confirmPermanent = true } = {})
   const toTrash = remoteMessages.filter((message) => message.folder !== trashFolder?.path);
   if (localMessages.length && !window.confirm(`Supprimer définitivement ${localMessages.length} copie${localMessages.length > 1 ? 's' : ''} locale${localMessages.length > 1 ? 's' : ''} ?`)) return;
   if (alreadyInTrash.length && confirmPermanent && !window.confirm(`Supprimer définitivement ${alreadyInTrash.length} message${alreadyInTrash.length > 1 ? 's' : ''} déjà présent${alreadyInTrash.length > 1 ? 's' : ''} dans la corbeille ?`)) return;
-  statusLine.textContent = 'Déplacement vers la corbeille…';
-  let processed = 0;
+  const accountId = selectedAccountId;
+  const processedIds = new Set();
+  const errors = [];
+  const trashButton = document.querySelector('#bulk-trash');
+  trashInProgress = true;
+  trashButton.disabled = true;
+  statusLine.textContent = `Traitement de ${targets.length} message(s)…`;
   try {
     for (const message of localMessages) {
       await window.gestionMail.deleteLocalMessage(message.id);
-      processed += 1;
+      processedIds.add(message.id);
     }
-    for (const message of toTrash) {
-      await window.gestionMail.moveMessage(message.id, trashFolder.path);
-      processed += 1;
+    for (const [batch, permanent] of [[toTrash, false], [confirmPermanent ? alreadyInTrash : [], true]]) {
+      if (!batch.length) continue;
+      const result = await window.gestionMail.trashRemoteMessages(accountId, batch.map((message) => message.id), trashFolder.path, permanent);
+      result.processedIds.forEach((id) => processedIds.add(id));
+      errors.push(...result.errors);
+      if (result.errors.length) break;
     }
-    for (const message of alreadyInTrash) {
-      if (!confirmPermanent) continue;
-      await window.gestionMail.deleteRemoteMessage(message.id);
-      processed += 1;
-    }
+  } catch (error) {
+    errors.push(readableError(error));
   } finally {
-    for (const id of ids) selectedMessageIds.delete(id);
-    if (ids.includes(openedMessageId)) openedMessageId = null;
-    await refreshCurrentMessageList();
-    updateBulkActions();
-    if (processed) resetMessageContent(processed > 1 ? `${processed} messages ont été traités.` : 'Le message a été déplacé ou supprimé.');
+    try {
+      for (const id of processedIds) selectedMessageIds.delete(id);
+      if (processedIds.has(openedMessageId)) resetMessageContent('Le message a été déplacé ou supprimé.');
+      await refreshCurrentMessageList();
+      updateBulkActions();
+    } finally {
+      trashInProgress = false;
+      trashButton.disabled = false;
+    }
   }
+  const processed = processedIds.size;
   const ignored = alreadyInTrash.length && !confirmPermanent ? alreadyInTrash.length : 0;
-  statusLine.textContent = `${processed} message${processed > 1 ? 's traités' : ' traité'}${ignored ? ` — ${ignored} déjà dans la corbeille` : ''}.`;
+  const summary = `${processed} message${processed > 1 ? 's traités' : ' traité'}${ignored ? ` — ${ignored} déjà dans la corbeille` : ''}.`;
+  statusLine.textContent = errors.length ? `${summary} ${errors[0]}` : summary;
 }
 
 function renderBulkTargets() {
@@ -3539,8 +3633,8 @@ async function openMessage(messageId, row) {
     actions.className = 'message-actions';
     const reply = document.createElement('button');
     reply.type = 'button';
-    reply.className = 'secondary icon-action';
-    reply.textContent = '↩';
+    reply.className = 'secondary';
+    reply.textContent = '↩ Répondre';
     reply.title = 'Répondre';
     reply.setAttribute('aria-label', 'Répondre');
     reply.disabled = !selectedAccountId;
@@ -3551,8 +3645,8 @@ async function openMessage(messageId, row) {
     }));
     const forward = document.createElement('button');
     forward.type = 'button';
-    forward.className = 'secondary icon-action';
-    forward.textContent = '→';
+    forward.className = 'secondary';
+    forward.textContent = '→ Transférer';
     forward.title = 'Transférer';
     forward.setAttribute('aria-label', 'Transférer');
     forward.disabled = !selectedAccountId;
@@ -4021,6 +4115,48 @@ localFolderForm.addEventListener('submit', async (event) => {
     statusLine.textContent = `Dossier local « ${folder.name} » créé.`;
   } catch (error) {
     localFolderError.textContent = readableError(error);
+  }
+});
+
+function cancelServerFolderCreation() {
+  serverFolderParent = null;
+  if (serverFolderDialog.open) serverFolderDialog.close();
+}
+
+document.querySelector('#close-server-folder').addEventListener('click', cancelServerFolderCreation);
+document.querySelector('#cancel-server-folder').addEventListener('click', cancelServerFolderCreation);
+serverFolderDialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  cancelServerFolderCreation();
+});
+serverFolderForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const parentFolder = serverFolderParent;
+  const delimiter = serverFolderDelimiter(parentFolder);
+  const cleanName = serverFolderName.value.trim();
+  if (!cleanName) {
+    serverFolderError.textContent = 'Le nom du dossier est obligatoire.';
+    serverFolderName.focus();
+    return;
+  }
+  if (cleanName.includes(delimiter)) {
+    serverFolderError.textContent = `Le nom ne peut pas contenir « ${delimiter} ».`;
+    serverFolderName.focus();
+    return;
+  }
+  const folderPath = parentFolder ? `${parentFolder.path}${delimiter}${cleanName}` : cleanName;
+  const submitButton = serverFolderForm.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  serverFolderError.textContent = `Création de « ${folderPath} » sur le serveur…`;
+  try {
+    await window.gestionMail.createRemoteFolder(selectedAccountId, folderPath);
+    await reloadServerFolders();
+    cancelServerFolderCreation();
+    statusLine.textContent = `Dossier serveur « ${folderPath} » créé.`;
+  } catch (error) {
+    serverFolderError.textContent = `Création impossible : ${readableError(error)}`;
+  } finally {
+    submitButton.disabled = false;
   }
 });
 

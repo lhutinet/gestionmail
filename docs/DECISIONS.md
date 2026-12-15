@@ -132,11 +132,11 @@ Ce document conserve les choix confirmés par le code, la configuration ou l'his
 
 **Alternative non retenue** — Publier automatiquement chaque commit de `master`.
 
-## Mise à jour sous contrôle de l'utilisateur
+## Téléchargement explicite et installation silencieuse des mises à jour
 
-**Décision** — La recherche peut être automatique, mais téléchargement et installation restent explicites ; la version portable est remplacée manuellement.
+**Décision** — La recherche peut être automatique, le téléchargement reste explicite, puis la version installée ferme Monmail, lance silencieusement NSIS avec `quitAndInstall(true, true)` et redémarre automatiquement. La version portable reste remplacée manuellement.
 
-**Raison** — Le README et les handlers de mise à jour séparent la détection, le téléchargement et l'installation.
+**Raison** — L'utilisateur choisit quand télécharger, mais ne doit pas traverser une seconde fois l'assistant NSIS pour appliquer une mise à jour déjà acceptée. L'assistant visible reste réservé à la première installation manuelle.
 
 ## Convention « fais un git »
 

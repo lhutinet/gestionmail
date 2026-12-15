@@ -67,6 +67,20 @@ function readableError(error) {
   return error?.message || String(error || 'Erreur inconnue');
 }
 
+function extractEmail(value) {
+  const match = String(value || '').match(/<([^>]+)>|([^\s<>]+@[^\s<>]+)/);
+  return String(match?.[1] || match?.[2] || value || '').trim();
+}
+
+function prefixedSubject(prefix, subject) {
+  const value = String(subject || '').trim();
+  return new RegExp(`^${prefix}\s*:`, 'i').test(value) ? value : `${prefix}: ${value || '(Sans objet)'}`;
+}
+
+function quotedMessageBody(message, heading) {
+  return `\n\n--- ${heading} ---\nDe : ${message.sender || ''}\nÀ : ${message.recipients || ''}\nDate : ${message.receivedAt ? new Date(message.receivedAt).toLocaleString('fr-FR') : ''}\nObjet : ${message.subject || ''}\n\n${message.textBody || ''}`;
+}
+
 function extractAddresses(value) {
   const addresses = [];
   const seen = new Set();
@@ -200,6 +214,37 @@ async function loadMessage() {
   const selectedAddresses = new Map();
   const contactActions = document.createElement('div');
   contactActions.className = 'standalone-contact-actions';
+  const reply = document.createElement('button');
+  reply.type = 'button';
+  reply.textContent = '↩ Répondre';
+  reply.title = 'Répondre';
+  reply.addEventListener('click', async () => {
+    try {
+      await window.gestionMail.requestComposer({
+        accountId: message.accountId === '__local__' ? '' : message.accountId,
+        to: extractEmail(message.sender),
+        subject: prefixedSubject('Re', message.subject),
+        body: quotedMessageBody(message, 'Message d’origine')
+      });
+    } catch (error) {
+      window.alert(`Impossible de répondre : ${readableError(error)}`);
+    }
+  });
+  const forward = document.createElement('button');
+  forward.type = 'button';
+  forward.textContent = '→ Transférer';
+  forward.title = 'Transférer';
+  forward.addEventListener('click', async () => {
+    try {
+      await window.gestionMail.requestComposer({
+        accountId: message.accountId === '__local__' ? '' : message.accountId,
+        subject: prefixedSubject('Tr', message.subject),
+        body: quotedMessageBody(message, 'Message transféré')
+      });
+    } catch (error) {
+      window.alert(`Impossible de transférer : ${readableError(error)}`);
+    }
+  });
   const addContacts = document.createElement('button');
   addContacts.type = 'button';
   addContacts.className = 'icon-action';
@@ -238,7 +283,7 @@ async function loadMessage() {
       createGroup.disabled = false;
     }
   });
-  contactActions.append(addContacts, createGroup);
+  contactActions.append(reply, forward, addContacts, createGroup);
   const headers = document.createElement('div');
   headers.className = 'message-headers';
   const sender = createAddressLine('De', message.sender, selectedAddresses, updateActions);
