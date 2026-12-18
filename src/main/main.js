@@ -11,7 +11,7 @@ const { autoUpdater } = require('electron-updater');
 const { deleteAccount, getAccountWithPassword, listAccounts, saveAccount, validateAccount } = require('./account-store');
 const {
   changeDataDirectory, checkpointDatabase, copyMessageToLocal, copyStoredFolderToLocal, copyStoredFolderTreeToLocal, countUnreadMessages, createLocalFolder, deleteAccountFolderMessages, deleteAccountMessages, deleteContact, deleteContactGroup, deleteLocalFolder, deleteLocalFolderTree, deleteMailRule, duplicateLocalFolderTree,
-  getAttachment, getLocalFolderPath, getMessage, getMessageReference, listContactGroups, listContacts, listLocalFolders,
+  getAttachment, getLocalFolderPath, getMessage, getMessageReference, getReplyAddressSource, listContactGroups, listContacts, listLocalFolders,
   deleteDraft, getDraft, isMailRuleApplied, listDrafts, listMailRules, listMessages, listRuleCandidateMessages, listUnindexedEmlFiles, markMailRuleApplied, mergeDuplicateContacts, moveLocalFolder, registerLocalEmlFile, removeLocalMessage, renameAccountFolderMessages, renameLocalFolder, saveContact, saveContactGroup, saveDraft, saveMailRule, searchMessages, setLocalFolderColor, setMessageRead, storeMessage, storeSentMessage
 } = require('./message-store');
 const { getSettings, saveSettings } = require('./settings-store');
@@ -31,7 +31,7 @@ const { deleteTemplate, getComposerData, saveSignature, saveTemplate } = require
 const { applyPendingRestore, createBackup, scheduleRestore } = require('./backup-store');
 const { authorizeOAuth } = require('./oauth-service');
 const {
-  applyRemoteMessageBatch, copyRemoteMessage, createRemoteFolder, deleteRemoteFolder, deleteRemoteMessage, listFolders, moveRemoteMessage, renameRemoteFolder, sendMessage, setRemoteReadState,
+  applyRemoteMessageBatch, copyRemoteMessage, createRemoteFolder, deleteRemoteFolder, deleteRemoteMessage, emptyRemoteTrash, listFolders, moveRemoteMessage, renameRemoteFolder, sendMessage, setRemoteReadState,
   syncAccount, testConfiguration
 } = require('./mail-service');
 const isSmokeTest = process.argv.includes('--smoke-test');
@@ -200,6 +200,40 @@ if (!hasSingleInstanceLock) {
   app.on('second-instance', () => showMainWindow());
 }
 
+async function prepareReplyAll(messageId, preferredAccountId) {
+  const message = getMessage(messageId);
+  const source = getReplyAddressSource(messageId);
+  const accounts = listAccounts();
+  const account = accounts.find((item) => item.id === source.accountId) ||
+    accounts.find((item) => item.id === preferredAccountId) || accounts[0];
+  if (!account) throw new Error('Configurez un compte avant de répondre.');
+  const singleLine = (value) => String(value || '').replace(/[\r\n]+/g, ' ');
+  const headers = source.headers || Buffer.from(`From: ${singleLine(source.sender)}\r\nTo: ${singleLine(source.recipients)}`);
+  const parsed = await simpleParser(Buffer.concat([headers, Buffer.from('\r\n\r\n')]));
+  const flatten = (addresses) => (Array.isArray(addresses) ? addresses : addresses ? [addresses] : [])
+    .flatMap((address) => address.value || [])
+    .flatMap((entry) => entry.group || [entry]);
+  const seen = new Set([account.email.toLowerCase()]);
+  const unique = (entries) => entries.map((entry) => String(entry.address || '').trim()).filter((email) => {
+    const key = email.toLowerCase();
+    if (!email || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const to = unique([...flatten(parsed.replyTo || parsed.from), ...flatten(parsed.to)]);
+  const cc = unique(flatten(parsed.cc));
+  if (!to.length && !cc.length) throw new Error('Aucun autre destinataire à qui répondre.');
+  if (!to.length) to.push(cc.shift());
+  const subject = String(message.subject || '(Sans objet)');
+  return {
+    accountId: account.id,
+    to: to.join(', '),
+    cc: cc.join(', '),
+    subject: /^re\s*:/i.test(subject) ? subject : `Re: ${subject}`,
+    body: `\n\n--- Message d’origine ---\nDe : ${message.sender || ''}\nÀ : ${message.recipients || ''}\nDate : ${message.receivedAt ? new Date(message.receivedAt).toLocaleString('fr-FR') : ''}\nObjet : ${subject}\n\n${message.textBody || ''}`
+  };
+}
+
 function showMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) createWindow();
   if (mainWindow.isMinimized()) mainWindow.restore();
@@ -327,7 +361,7 @@ function applicationIcon() {
 
 function trayIcon(unread = 0) {
   const application = applicationIcon();
-  if (application) return application.resize({ width: 32, height: 32 });
+  if (application) return withUnreadBadge(application.resize({ width: 32, height: 32 }), unread);
   const width = 32;
   const height = 32;
   const pixels = Buffer.alloc(width * height * 4);
@@ -341,32 +375,19 @@ function trayIcon(unread = 0) {
     pixel(5 + step, 10 + Math.floor(step * .65), [110, 231, 210, 255]);
     pixel(21 - step, 10 + Math.floor(step * .65), [110, 231, 210, 255]);
   }
-  if (unread > 0) {
-    for (let y = 0; y < 17; y += 1) for (let x = 15; x < 32; x += 1) if ((x - 23) ** 2 + (y - 8) ** 2 <= 64) pixel(x, y, [216, 59, 53, 255]);
-    const glyphs = {
-      '0': ['111', '101', '101', '101', '111'], '1': ['010', '110', '010', '010', '111'],
-      '2': ['111', '001', '111', '100', '111'], '3': ['111', '001', '111', '001', '111'],
-      '4': ['101', '101', '111', '001', '001'], '5': ['111', '100', '111', '001', '111'],
-      '6': ['111', '100', '111', '101', '111'], '7': ['111', '001', '010', '010', '010'],
-      '8': ['111', '101', '111', '101', '111'], '9': ['111', '101', '111', '001', '111'],
-      '+': ['000', '010', '111', '010', '000']
-    };
-    const label = unread > 99 ? '9+' : String(unread);
-    const startX = 24 - Math.floor((label.length * 4 - 1) / 2);
-    for (const [characterIndex, character] of [...label].entries()) {
-      for (const [row, pattern] of glyphs[character].entries()) for (const [column, enabled] of [...pattern].entries()) if (enabled === '1') pixel(startX + characterIndex * 4 + column, 6 + row, [255, 255, 255, 255]);
-    }
-  }
   const raw = Buffer.alloc((width * 4 + 1) * height);
   for (let y = 0; y < height; y += 1) pixels.copy(raw, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
   const header = Buffer.alloc(13); header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 6;
   const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk('IHDR', header), pngChunk('IDAT', zlib.deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))]);
-  return nativeImage.createFromBuffer(png);
+  return withUnreadBadge(nativeImage.createFromBuffer(png), unread);
 }
 
 function unreadBadgeIcon(unread) {
-  const width = 16;
-  const height = 16;
+  const label = String(unread);
+  const scale = label.length <= 2 ? 2 : 1;
+  const textWidth = (label.length * 4 - 1) * scale;
+  const width = Math.max(16, textWidth + 2);
+  const height = width;
   const pixels = Buffer.alloc(width * height * 4);
   const pixel = (x, y, color) => {
     if (x < 0 || y < 0 || x >= width || y >= height) return;
@@ -374,7 +395,9 @@ function unreadBadgeIcon(unread) {
   };
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      if ((x - 7.5) ** 2 + (y - 7.5) ** 2 <= 56.25) pixel(x, y, [216, 59, 53, 255]);
+      const insetX = Math.max(0, 3 - x, x - (width - 4));
+      const insetY = Math.max(0, 3 - y, y - (height - 4));
+      if (insetX ** 2 + insetY ** 2 <= 9) pixel(x, y, [216, 59, 53, 255]);
     }
   }
   const glyphs = {
@@ -382,15 +405,17 @@ function unreadBadgeIcon(unread) {
     '2': ['111', '001', '111', '100', '111'], '3': ['111', '001', '111', '001', '111'],
     '4': ['101', '101', '111', '001', '001'], '5': ['111', '100', '111', '001', '111'],
     '6': ['111', '100', '111', '101', '111'], '7': ['111', '001', '010', '010', '010'],
-    '8': ['111', '101', '111', '101', '111'], '9': ['111', '101', '111', '001', '111'],
-    '+': ['000', '010', '111', '010', '000']
+    '8': ['111', '101', '111', '101', '111'], '9': ['111', '101', '111', '001', '111']
   };
-  const label = unread > 9 ? '9+' : String(unread);
-  const startX = 8 - Math.floor((label.length * 4 - 1) / 2);
+  const startX = Math.floor((width - textWidth) / 2);
+  const startY = Math.floor((height - 5 * scale) / 2);
   for (const [characterIndex, character] of [...label].entries()) {
     for (const [row, pattern] of glyphs[character].entries()) {
       for (const [column, enabled] of [...pattern].entries()) {
-        if (enabled === '1') pixel(startX + characterIndex * 4 + column, 5 + row, [255, 255, 255, 255]);
+        if (enabled !== '1') continue;
+        for (let dy = 0; dy < scale; dy += 1) for (let dx = 0; dx < scale; dx += 1) {
+          pixel(startX + (characterIndex * 4 + column) * scale + dx, startY + row * scale + dy, [255, 255, 255, 255]);
+        }
       }
     }
   }
@@ -401,13 +426,37 @@ function unreadBadgeIcon(unread) {
   return nativeImage.createFromBuffer(png);
 }
 
+function withUnreadBadge(icon, unread) {
+  if (!unread) return icon;
+  const badge = unreadBadgeIcon(unread);
+  const size = Math.min(20, badge.getSize().width);
+  const badgePixels = badge.resize({ width: size, height: size }).toBitmap();
+  const pixels = Buffer.from(icon.toBitmap());
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const offset = (y * size + x) * 4;
+      if (badgePixels[offset + 3] === 255) {
+        badgePixels.copy(pixels, (y * 32 + 32 - size + x) * 4, offset, offset + 4);
+      }
+    }
+  }
+  return nativeImage.createFromBitmap(pixels, { width: 32, height: 32 });
+}
+
 function updateUnreadBadge() {
-  if (!tray || tray.isDestroyed()) return;
   try {
     const unread = countUnreadMessages();
-    tray.setImage(trayIcon(unread));
-    tray.setToolTip(unread ? `Monmail — ${unread} message${unread > 1 ? 's' : ''} non lu${unread > 1 ? 's' : ''}` : 'Monmail — aucun message non lu');
-    if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) mainWindow.setOverlayIcon(unread ? unreadBadgeIcon(unread) : null, unread ? `${unread} messages non lus` : '');
+    const description = unread ? `${unread} message${unread > 1 ? 's' : ''} non lu${unread > 1 ? 's' : ''}` : 'aucun message non lu';
+    if (tray && !tray.isDestroyed()) {
+      tray.setImage(trayIcon(unread));
+      tray.setToolTip(`Monmail — ${description}`);
+    }
+    if (process.platform === 'win32') {
+      const badge = unread ? unreadBadgeIcon(unread) : null;
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.setOverlayIcon(badge, unread ? description : '');
+      }
+    }
   } catch (error) {
     console.warn(`Compteur non lu indisponible : ${error.message}`);
   }
@@ -460,7 +509,11 @@ function createWindow() {
     window.hide();
     updateTrayMenu();
   });
-  window.on('show', updateTrayMenu);
+  window.on('show', () => {
+    updateTrayMenu();
+    updateUnreadBadge();
+  });
+  window.on('restore', updateUnreadBadge);
   window.on('hide', updateTrayMenu);
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null;
@@ -587,6 +640,29 @@ function createWindow() {
             JSON.stringify(shortcutResult.calls) !== JSON.stringify([['test-suppr-1', 'test-suppr-2']])) {
           throw new Error('Échec du raccourci Suppr pour une sélection multiple.');
         }
+        const selectionFolder = createLocalFolder('Sélection complète test');
+        for (let index = 0; index < 105; index += 1) {
+          storeMessage({ accountId: '__local__', folder: `local:${selectionFolder.id}`, remoteId: `selection-${index}`, subject: `Message ${index}` });
+        }
+        const selectionResult = await window.webContents.executeJavaScript(`(async () => {
+          accounts = [{ id: 'selection-smoke', protocol: 'imap', email: 'test@example.test' }];
+          selectedAccountId = 'selection-smoke';
+          selectedFolder = 'local:${selectionFolder.id}';
+          viewingLocal = true;
+          await selectAllFolderMessages();
+          const count = selectedMessageIds.size;
+          const checked = messageList.querySelectorAll('input[type="checkbox"]:checked').length;
+          const localTrashHidden = document.querySelector('#empty-trash').hidden;
+          viewingLocal = false;
+          folders = [{ path: 'Trash', name: 'Corbeille', specialUse: '\\\\Trash' }];
+          selectedFolder = 'Trash';
+          updateFolderActions();
+          return { count, checked, localTrashHidden, serverTrashVisible: !document.querySelector('#empty-trash').hidden };
+        })()`);
+        if (selectionResult.count !== 105 || selectionResult.checked !== 105 ||
+            !selectionResult.localTrashHidden || !selectionResult.serverTrashVisible) {
+          throw new Error('Échec des commandes de sélection complète et de corbeille dans le lecteur.');
+        }
       } catch (error) {
         console.error(error);
         process.exitCode = 1;
@@ -633,6 +709,9 @@ function openMessageWindow(messageId) {
     query: { id: String(messageId) }
   });
   messageWindows.set(messageId, window);
+  updateUnreadBadge();
+  window.on('show', updateUnreadBadge);
+  window.on('restore', updateUnreadBadge);
   window.on('closed', () => messageWindows.delete(messageId));
   return { opened: true, reused: false };
 }
@@ -685,6 +764,12 @@ app.whenReady().then(async () => {
       ) throw new Error('Echec du contrôle de sécurité des liens externes.');
       if (trayIcon(12).isEmpty()) throw new Error('Échec de la génération de l’icône avec compteur non lu.');
       if (unreadBadgeIcon(12).isEmpty()) throw new Error('Échec de la génération du badge de mails non lus.');
+      if (trayIcon(12).toPNG().equals(trayIcon(13).toPNG()) ||
+          trayIcon(0).toPNG().equals(trayIcon(12).toPNG()) ||
+          unreadBadgeIcon(12).toPNG().equals(unreadBadgeIcon(13).toPNG()) ||
+          unreadBadgeIcon(100).toPNG().equals(unreadBadgeIcon(101).toPNG())) {
+        throw new Error('Le badge Windows doit afficher le nombre exact de messages non lus.');
+      }
       storeMessage({
         accountId: '__smoke__', remoteId: 'test', folder: 'INBOX',
         subject: 'Test', from: 'Expéditeur <expediteur@exemple.test>', text: 'Test',
@@ -787,9 +872,22 @@ app.whenReady().then(async () => {
       if (!advancedResults.some((message) => message.id === '__smoke__:test') || !advancedResults.every((message) => message.attachmentCount > 0)) throw new Error('Échec de la recherche avancée.');
       const unreadBefore = countUnreadMessages();
       setMessageRead(localCopy.id, false);
-      if (countUnreadMessages() !== unreadBefore + 1) throw new Error('Échec du compteur de messages non lus.');
+      if (countUnreadMessages() !== unreadBefore) throw new Error('Une copie locale est incluse dans le compteur de réception.');
       setMessageRead(localCopy.id, true);
+      setMessageRead('__smoke__:test', false);
+      if (countUnreadMessages() !== unreadBefore + 1) throw new Error('Échec du compteur de messages non lus.');
+      setMessageRead('__smoke__:test', true);
       if (countUnreadMessages() !== unreadBefore) throw new Error('Le compteur non lu inclut encore un message marqué comme lu.');
+      const unreadTrashId = storeMessage({ accountId: '__smoke__', remoteId: 'unread-trash', folder: 'Trash', isRead: false });
+      if (countUnreadMessages() !== unreadBefore) throw new Error('La corbeille est incluse dans le compteur de réception.');
+      removeLocalMessage(unreadTrashId);
+      const popMessage = { accountId: '__smoke_pop__', remoteId: 'pop-read', folder: 'INBOX', isRead: false, preserveRead: true };
+      const popId = storeMessage(popMessage);
+      if (countUnreadMessages() !== unreadBefore + 1) throw new Error('Un nouveau message POP3 ne figure pas dans le compteur.');
+      setMessageRead(popId, true);
+      storeMessage(popMessage);
+      if (countUnreadMessages() !== unreadBefore) throw new Error('La synchronisation POP3 rétablit incorrectement l’état non lu.');
+      removeLocalMessage(popId);
       deleteLocalFolderTree(duplicatedTree.folder.id);
       const copiedFolder = copyStoredFolderToLocal('__smoke__', 'INBOX', 'Dossier complet test');
       if (
@@ -869,6 +967,57 @@ app.whenReady().then(async () => {
       });
       if (updatedAccount.name !== 'Compte modifié' || (await getAccountWithPassword(smokeAccount.id)).password !== 'secret-test') {
         throw new Error('Échec du contrôle de modification du compte.');
+      }
+      const replyId = storeMessage({
+        accountId: smokeAccount.id, remoteId: 'reply-all-test', folder: 'INBOX',
+        subject: 'Réunion', from: 'sender@example.test', to: 'test@example.test, autre@example.test',
+        raw: Buffer.from('From: sender@example.test\r\nReply-To: reply@example.test\r\nTo: test@example.test, autre@example.test\r\nCc: Autre@example.test, copie@example.test\r\nBcc: secret@example.test\r\n\r\nMessage'),
+        text: 'Message'
+      });
+      const replyDraft = await prepareReplyAll(replyId);
+      if (replyDraft.accountId !== smokeAccount.id || replyDraft.to !== 'reply@example.test, autre@example.test' ||
+          replyDraft.cc !== 'copie@example.test' || replyDraft.subject !== 'Re: Réunion') {
+        throw new Error('Échec de la réponse à tous (Reply-To, Cc et doublons).');
+      }
+      for (let index = 1; index <= 501; index += 1) {
+        storeMessage({ accountId: smokeAccount.id, folder: 'Trash', remoteId: `imap-Trash-${index}`, subject: 'Test corbeille' });
+      }
+      if (listMessages(smokeAccount.id, 'Trash').length !== 100 || listMessages(smokeAccount.id, 'Trash', null).length !== 501) {
+        throw new Error('Échec du chargement complet d’un dossier.');
+      }
+      // Simule uniquement les commandes IMAP. Aucun serveur de messagerie n’est contacté.
+      const { ImapFlow } = require('imapflow');
+      const remainingUids = new Set(Array.from({ length: 501 }, (_, index) => index + 1));
+      const deletedBatches = [];
+      const mockMethods = {
+        async connect() {},
+        async logout() {},
+        async list() { return [{ path: 'Trash', specialUse: '\\Trash' }]; },
+        async getMailboxLock(folder) {
+          if (folder !== 'Trash') throw new Error('Mauvais dossier IMAP.');
+          return { release() {} };
+        },
+        async search() { return [...remainingUids]; },
+        async messageDelete(range, options) {
+          if (!options.uid) throw new Error('Suppression sans UID.');
+          const batch = range.split(',').map(Number);
+          deletedBatches.push(batch.length);
+          batch.forEach((uid) => remainingUids.delete(uid));
+          return true;
+        }
+      };
+      const originalMethods = Object.fromEntries(Object.keys(mockMethods).map((name) => [name, ImapFlow.prototype[name]]));
+      const testAccount = await getAccountWithPassword(smokeAccount.id);
+      try {
+        Object.assign(ImapFlow.prototype, mockMethods);
+        let wrongFolderRejected = false;
+        try { await emptyRemoteTrash(testAccount, 'INBOX'); } catch { wrongFolderRejected = true; }
+        const emptied = await emptyRemoteTrash(testAccount, 'Trash');
+        if (!wrongFolderRejected || emptied.deleted !== 501 || emptied.remaining !== 0 ||
+            JSON.stringify(deletedBatches) !== '[500,1]' || listMessages(smokeAccount.id, 'Trash', null).length ||
+            !getMessage(replyId)) throw new Error('Échec du vidage complet de la corbeille.');
+      } finally {
+        Object.assign(ImapFlow.prototype, originalMethods);
       }
       const sentAttachmentPath = path.join(app.getPath('userData'), 'piece-jointe-envoyee.txt');
       fs.writeFileSync(sentAttachmentPath, 'Pièce jointe envoyée', 'utf8');
@@ -1013,6 +1162,7 @@ app.whenReady().then(async () => {
     const account = await getAccountWithPassword(accountId);
     const removedMessages = deleteAccountMessages(account.id);
     deleteAccount(account.id);
+    updateUnreadBadge();
     return { deleted: true, removedMessages };
   });
   ipcMain.handle('contacts:list', () => listContacts());
@@ -1267,9 +1417,46 @@ app.whenReady().then(async () => {
     } finally {
       folderCopyJobs.delete(event.sender.id);
       if (ownerWindow && !ownerWindow.isDestroyed()) ownerWindow.setProgressBar(-1);
+      updateUnreadBadge();
     }
   });
-  ipcMain.handle('messages:list', (_event, accountId, folder) => listMessages(accountId, folder));
+  ipcMain.handle('messages:list', (_event, accountId, folder, all = false) => listMessages(accountId, folder, all === true ? null : 100));
+  ipcMain.handle('messages:select-folder-all', async (_event, accountId, folder) => {
+    if (typeof accountId !== 'string' || typeof folder !== 'string' || !folder.trim()) {
+      throw new Error('Dossier invalide.');
+    }
+    if (accountId !== '__local__') {
+      const account = await getAccountWithPassword(accountId);
+      if (account.protocol === 'imap') {
+        await syncAccount(account, folder, true);
+        updateUnreadBadge();
+      }
+    }
+    return listMessages(accountId, folder, null);
+  });
+  ipcMain.handle('messages:empty-trash', async (event, accountId, folder) => {
+    if (typeof accountId !== 'string' || typeof folder !== 'string' || !folder.trim()) {
+      throw new Error('Corbeille invalide.');
+    }
+    const account = await getAccountWithPassword(accountId);
+    if (account.protocol !== 'imap') throw new Error('Cette opération nécessite un compte IMAP.');
+    const confirmation = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
+      type: 'warning',
+      title: 'Vider la corbeille',
+      message: `Supprimer définitivement tous les messages de la corbeille de ${account.email} ?`,
+      detail: 'Tous les messages du dossier sur le serveur seront concernés, y compris ceux non affichés. Cette action est irréversible.',
+      buttons: ['Annuler', 'Vider la corbeille'],
+      defaultId: 0,
+      cancelId: 0
+    });
+    if (confirmation.response !== 1) return { canceled: true };
+    try {
+      return await emptyRemoteTrash(account, folder);
+    } finally {
+      updateUnreadBadge();
+    }
+  });
+  ipcMain.handle('messages:reply-all', (_event, messageId, preferredAccountId) => prepareReplyAll(messageId, preferredAccountId));
   ipcMain.handle('messages:search', (_event, criteria) => searchMessages(criteria));
   ipcMain.handle('messages:unread-count', () => countUnreadMessages());
   ipcMain.handle('messages:get', (_event, messageId) => getMessage(messageId));
@@ -1299,6 +1486,7 @@ app.whenReady().then(async () => {
     const account = await getAccountWithPassword(reference.accountId);
     await moveRemoteMessage(account, reference, destination);
     removeLocalMessage(messageId);
+    updateUnreadBadge();
     return { moved: true };
   });
   ipcMain.handle('messages:copy-remote', async (_event, messageId, destination) => {

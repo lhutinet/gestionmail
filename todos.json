@@ -1,192 +1,32 @@
 [
   {
-    "id": "43fea933-553c-455f-911f-74a27a22a7b7",
-    "title": "Brouillons automatiques et protection contre la fermeture",
-    "category": "Rédaction",
-    "description": "",
-    "sourceIdeaId": "",
+    "id": "884b9abe-e1f6-4dc7-a5bf-df01ac630deb",
+    "title": "corbeille",
+    "category": "corbeille",
+    "description": "dans la corbeille  avoir bouton vider corbeille",
+    "sourceIdeaId": "6ab8f0de-0149-4689-942a-528ad1355eab",
     "done": true,
-    "createdAt": "2026-10-28T18:05:53.832Z",
-    "updatedAt": "2026-10-29T10:44:15.897Z"
+    "createdAt": "2026-12-18T08:54:30.173Z",
+    "updatedAt": "2026-12-18T10:23:21.261Z"
   },
   {
-    "id": "d14d255e-c895-47d0-a308-bb39bfd87ef3",
-    "title": "Conserver les messages envoyés",
-    "category": "Messagerie",
-    "description": "",
-    "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-10-28T18:05:53.832Z",
-    "updatedAt": "2026-10-29T10:44:15.897Z"
-  },
-  {
-    "id": "1cb9152b-b1db-48bc-8bb8-ba6059fb450d",
-    "title": "Sélection et actions multiples sur les mails",
-    "category": "Messagerie",
-    "description": "",
-    "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-10-28T18:05:53.832Z",
-    "updatedAt": "2026-10-29T10:44:15.897Z"
-  },
-  {
-    "id": "c53894d1-3594-4bd1-bbc9-19723df86e86",
-    "title": "Recherche globale dans tous les comptes et dossiers locaux",
-    "category": "Recherche",
-    "description": "",
-    "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-10-28T18:05:53.832Z",
-    "updatedAt": "2026-10-29T10:44:15.897Z"
-  },
-  {
-    "id": "1a8a5794-2dda-4c48-8256-9a9969fcf52c",
-    "title": "Annulation, doublons et suppression récursive des dossiers locaux",
-    "category": "Stockage local",
-    "description": "",
-    "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-10-28T18:05:53.832Z",
-    "updatedAt": "2026-10-29T10:44:15.897Z"
-  },
-  {
-    "id": "d09f1e50-3ac0-4843-a117-442f90f1365f",
-    "title": "Importer, exporter et fusionner les contacts",
-    "category": "Contacts",
-    "description": "",
-    "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-10-28T18:05:53.832Z",
-    "updatedAt": "2026-10-29T10:44:15.897Z"
-  },
-  {
-    "id": "69daf8fb-1944-40fb-b50f-98bc6ae21b51",
-    "title": "Signatures, images et modèles de messages",
-    "category": "Rédaction",
-    "description": "",
-    "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-10-28T18:05:53.832Z",
-    "updatedAt": "2026-10-29T10:44:15.897Z"
-  },
-  {
-    "id": "64b22a17-db21-47d1-a8ce-f61bd551ef27",
-    "title": "Règles de tri automatique des messages",
-    "category": "Automatisation",
-    "description": "",
-    "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-10-28T18:05:53.832Z",
-    "updatedAt": "2026-10-29T10:44:15.897Z"
-  },
-  {
-    "id": "58cbcb14-922b-4ccd-9c1c-a729e7568d0e",
-    "title": "permettre de deplacer l'ordre des  favoris en glisser deplacer",
+    "id": "3371c56c-6542-4d91-a716-4f2f146b7458",
+    "title": "selection",
     "category": "Général",
-    "description": "",
-    "sourceIdeaId": "",
+    "description": "permettre la possibilité de selectionner tout les mail d'un dossier",
+    "sourceIdeaId": "bc606d24-22f8-4d9d-812b-e03824ea8c92",
     "done": true,
-    "createdAt": "2026-10-28T18:11:28.703Z",
-    "updatedAt": "2026-10-29T10:44:15.897Z"
+    "createdAt": "2026-12-18T08:54:33.797Z",
+    "updatedAt": "2026-12-18T10:23:21.261Z"
   },
   {
-    "id": "7ca81ee5-fa2b-4eea-8e70-a452ddc89c03",
-    "title": "mettre le bouton fichier attacher en haut du mail et mieux faire le html",
-    "category": "Général",
-    "description": "",
-    "sourceIdeaId": "",
+    "id": "bc8b1358-f3a3-4d09-9f3c-053f0e85d3f2",
+    "title": "dans mail",
+    "category": "reponse mail",
+    "description": "Avoir la posibilité de repondre a tous",
+    "sourceIdeaId": "9ff15b65-7868-4550-857f-5330338f8816",
     "done": true,
-    "createdAt": "2026-11-03T08:00:49.235Z",
-    "updatedAt": "2026-11-03T08:00:49.235Z"
-  },
-  {
-    "id": "71f5f547-921a-4841-807d-b12de2a89333",
-    "title": "faire une copie des mail envoyer dans envoyé",
-    "category": "Général",
-    "description": "",
-    "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-11-03T09:26:44.061Z",
-    "updatedAt": "2026-11-03T09:26:44.061Z"
-  },
-  {
-    "id": "7853c31c-3803-400d-8cef-37b0f159ca90",
-    "title": "Installation silencieuse des mises à jour",
-    "category": "Général",
-    "description": "Description : Lorsqu’une mise à jour de Monmail est téléchargée, fermer l’application, installer automatiquement la nouvelle version sans afficher les fenêtres de l’installateur NSIS, puis redémarrer Monmail. Utiliser quitAndInstall(true, true). Conserver l’assistant visible uniquement pour une première installation manuelle.",
-    "sourceIdeaId": "08ae2720-267b-4946-8735-d5886537902b",
-    "done": true,
-    "createdAt": "2026-11-16T09:58:39.308Z",
-    "updatedAt": "2026-11-16T10:34:10.291Z"
-  },
-  {
-    "id": "f04c5d4f-16ac-4ab0-a1cb-356e47a8de5f",
-    "title": "contact",
-    "category": "Général",
-    "description": "pouvoir exporter les contact et les groupe de contact",
-    "sourceIdeaId": "217a0a36-69d6-47b0-94d1-815268745a00",
-    "done": true,
-    "createdAt": "2026-11-16T09:58:39.931Z",
-    "updatedAt": "2026-11-16T10:34:10.291Z"
-  },
-  {
-    "id": "96c4369b-5344-475d-a714-2367b38ce1e4",
-    "title": "bouton",
-    "category": "Général",
-    "description": "clic droit  possible sur la barre avec boutton au dessus du titre afin d'ajouter et mettre des bouton ,",
-    "sourceIdeaId": "4fcc1bec-9f99-4c33-b1a0-a54ef35b68b7",
-    "done": true,
-    "createdAt": "2026-11-16T09:58:40.610Z",
-    "updatedAt": "2026-11-16T10:34:10.291Z"
-  },
-  {
-    "id": "94cdf5a0-9a62-4d3f-9da2-20cf305b211e",
-    "title": "icon",
-    "category": "Général",
-    "description": "dans l'icone tu donne le nombre de mail dans boite de reception , il faut mettre les non lu",
-    "sourceIdeaId": "2edfd712-0dcd-4ec1-a78f-d33c1bfc926b",
-    "done": true,
-    "createdAt": "2026-11-16T09:58:41.146Z",
-    "updatedAt": "2026-11-16T10:34:10.291Z"
-  },
-  {
-    "id": "52e79b1d-a9f2-46ce-86d1-12a3c8e16955",
-    "title": "touche transfère",
-    "category": "Général",
-    "description": "idem idée suivante avec la création d'une touche \"transférer\"",
-    "sourceIdeaId": "47150d6d-0da0-4d02-9841-1e1b145655ec",
-    "done": true,
-    "createdAt": "2026-12-15T16:39:00.489Z",
-    "updatedAt": "2026-12-15T17:30:00.000Z"
-  },
-  {
-    "id": "0994b0b7-7661-4e8c-b385-d38dbb978d91",
-    "title": "réponse mail",
-    "category": "Général",
-    "description": "comment répondre à un mail ?! aucune touche \"répondre\"",
-    "sourceIdeaId": "a911e2ac-facb-4362-9be3-792920c50744",
-    "done": true,
-    "createdAt": "2026-12-15T16:39:01.145Z",
-    "updatedAt": "2026-12-15T17:30:00.000Z"
-  },
-  {
-    "id": "52605c7a-8067-4336-b98a-156a37fe5d69",
-    "title": "cree dossier",
-    "category": "Général",
-    "description": "impossible de cree un dossier  ( dans boite bbox)prompt non pris en compte",
-    "sourceIdeaId": "b8c8e622-16ec-4dc8-a118-0ae2d5cb9e8d",
-    "done": true,
-    "createdAt": "2026-12-15T16:39:01.880Z",
-    "updatedAt": "2026-12-15T17:30:00.000Z"
-  },
-  {
-    "id": "29294a1c-abc4-477a-b2b2-791deffbd898",
-    "title": "impossible de cree un dossier  ( dans boite bbox)prompt non pris en compte",
-    "category": "Général",
-    "description": "",
-    "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-12-15T16:39:55.376Z",
-    "updatedAt": "2026-12-15T17:30:00.000Z"
+    "createdAt": "2026-12-18T08:54:34.389Z",
+    "updatedAt": "2026-12-18T10:23:21.261Z"
   }
 ]

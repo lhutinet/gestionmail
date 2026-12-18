@@ -65,6 +65,8 @@ gestionmail/
 
 Les fenêtres utilisent `contextIsolation: true`, `nodeIntegration: false` et `sandbox: true`. Les liens externes ne sont ouverts que pour les protocoles HTTP, HTTPS et `mailto`.
 
+Le nombre affiché sur l’icône Windows et dans la zone de notification correspond aux messages non lus des boîtes de réception synchronisées. Il est recalculé après les opérations affectant ces messages. Le badge affiche les chiffres du total et disparaît lorsque le compteur atteint zéro. Pour POP3, les synchronisations préservent l’état lu enregistré localement.
+
 ## Frontière IPC et renderer
 
 `src/main/preload.js` utilise `contextBridge` pour exposer `window.gestionMail`. Cette API regroupe les opérations de comptes, contacts, TODO, règles, brouillons, dossiers, messages, pièces jointes, paramètres, sauvegardes et mises à jour.
@@ -106,6 +108,10 @@ Après un envoi SMTP, le processus principal transmet au renderer les destinatai
 Les opérations distantes de dossiers et de messages nécessitent IMAP. POP3 est limité par la nature du protocole et ne fournit pas ces capacités de classement serveur.
 
 La mise à la corbeille et la suppression définitive groupées envoient les identifiants IMAP de chaque dossier source en une seule commande. Le cache local est actualisé pour les lots acceptés par le serveur.
+
+La commande Tout sélectionner charge le dossier IMAP complet à la demande avant de sélectionner ses messages. Pour les dossiers locaux et les comptes POP3, elle sélectionne tous les messages stockés dans le dossier. Vider la corbeille demande une confirmation native, vérifie le dossier serveur et supprime ses UID par lots de 500, puis réconcilie le cache de ce dossier.
+
+Répondre à tous utilise les en-têtes MIME conservés dans le message brut pour retrouver Reply-To, À et Cc, avec repli sur les adresses stockées pour les anciens messages dépourvus de source brute. Le compte émetteur et les doublons sont exclus de la réponse.
 
 `oauth-service.js` prend en charge Google et Microsoft avec OAuth2 PKCE. Le navigateur système est ouvert et le retour se fait sur un serveur HTTP temporaire lié à `127.0.0.1`. Les endpoints Google et Microsoft, les serveurs IMAP/POP3/SMTP configurés par l'utilisateur et GitHub Releases sont les services externes identifiés.
 

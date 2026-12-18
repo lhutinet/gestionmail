@@ -155,6 +155,8 @@ let lastAppliedComposeBackground = null;
 let composerData = { signature: '', templates: [] };
 let syncInProgress = false;
 let trashInProgress = false;
+let fullFolderLoading = false;
+let showAllFolderMessages = false;
 let viewingLocal = false;
 let messageToCopy = null;
 let localFolderResolver = null;
@@ -640,7 +642,7 @@ window.gestionMail.onLocalFoldersRefreshed(async (result) => {
   localFolders = Array.isArray(result?.folders) ? result.folders : localFolders;
   renderLocalFolders();
   if (viewingLocal && result?.imported) {
-    messages = await window.gestionMail.listMessages('__local__', selectedFolder);
+    messages = await window.gestionMail.listMessages('__local__', selectedFolder, showAllFolderMessages);
     renderMessages(searchInput.value);
     statusLine.textContent = `${result.imported} nouveau${result.imported > 1 ? 'x' : ''} fichier${result.imported > 1 ? 's' : ''} .eml indexé${result.imported > 1 ? 's' : ''} en arrière-plan.`;
   }
@@ -2637,11 +2639,12 @@ function renderFolders() {
   folderList.replaceChildren();
   appendFolderNodes(folderList, folderTree());
   renderFavorites();
-  const trashFolder = folders.find((folder) => /trash/i.test(folder.specialUse || '') || /corbeille|trash/i.test(folder.name || ''));
+  const trashFolder = toolbarFolder('trash');
   trashFolderButton.disabled = !selectedAccountId || !trashFolder;
   trashFolderButton.title = trashFolder ? `Ouvrir ${trashFolder.name || 'la corbeille'}` : 'Aucun dossier Corbeille détecté';
   trashFolderButton.setAttribute('aria-label', trashFolderButton.title);
   renderMailToolbarShortcuts();
+  updateFolderActions();
 }
 
 function toolbarFolder(kind) {
@@ -2652,7 +2655,7 @@ function toolbarFolder(kind) {
     return specialFolder('\\Sent') || folders.find((folder) => /envoy[ée]s|sent/i.test(folder.name || ''));
   }
   if (kind === 'trash') {
-    return specialFolder('\\Trash') || folders.find((folder) => /corbeille|trash/i.test(folder.name || ''));
+    return specialFolder('\\Trash') || folders.find((folder) => !folder.specialUse && /^(corbeille|trash|deleted items)$/i.test(folder.name || folder.path));
   }
   return null;
 }
@@ -3037,8 +3040,85 @@ function selectedMessages() {
   return messages.filter((message) => selectedMessageIds.has(message.id));
 }
 
+function updateFolderActions() {
+  const active = Boolean(selectedAccountId) && !advancedSearchActive &&
+    !(searchScope.value === 'global' && searchInput.value.trim());
+  const busy = syncInProgress || trashInProgress || fullFolderLoading;
+  document.querySelector('#folder-actions').hidden = !active;
+  document.querySelector('#select-folder-all').disabled = busy;
+  const emptyButton = document.querySelector('#empty-trash');
+  emptyButton.hidden = !active || viewingLocal || !activeAccountUsesImap() || toolbarFolder('trash')?.path !== selectedFolder;
+  emptyButton.disabled = busy;
+}
+
+async function selectAllFolderMessages() {
+  if (!selectedAccountId || syncInProgress || trashInProgress || fullFolderLoading) return;
+  const accountId = selectedAccountId;
+  const folder = selectedFolder;
+  const local = viewingLocal;
+  fullFolderLoading = true;
+  updateFolderActions();
+  statusLine.textContent = 'Chargement de tous les messages du dossier…';
+  try {
+    const all = await window.gestionMail.selectFolderAll(local ? '__local__' : accountId, folder);
+    if (selectedAccountId !== accountId || selectedFolder !== folder || viewingLocal !== local) return;
+    showAllFolderMessages = true;
+    advancedSearchActive = false;
+    searchScope.value = 'folder';
+    searchInput.value = '';
+    messages = all;
+    selectedMessageIds.clear();
+    for (const message of messages) selectedMessageIds.add(message.id);
+    renderMessages();
+    updateBulkActions();
+    statusLine.textContent = `${messages.length} message(s) du dossier sélectionné(s).`;
+  } catch (error) {
+    statusLine.textContent = `Sélection impossible : ${readableError(error)}`;
+  } finally {
+    fullFolderLoading = false;
+    updateFolderActions();
+  }
+}
+
+async function emptyCurrentTrash() {
+  const trashFolder = toolbarFolder('trash');
+  if (trashInProgress || fullFolderLoading || syncInProgress || viewingLocal || !activeAccountUsesImap() ||
+      !trashFolder || selectedFolder !== trashFolder.path) return;
+  const accountId = selectedAccountId;
+  const previousStatus = statusLine.textContent;
+  trashInProgress = true;
+  updateFolderActions();
+  statusLine.textContent = 'Vidage de la corbeille…';
+  let canceled = false;
+  try {
+    const result = await window.gestionMail.emptyTrash(accountId, trashFolder.path);
+    if (result.canceled) {
+      canceled = true;
+      statusLine.textContent = previousStatus;
+      return;
+    }
+    statusLine.textContent = `${result.deleted} message(s) supprimé(s) définitivement.${result.remaining ? ` ${result.remaining} message(s) arrivé(s) pendant le traitement.` : ''}`;
+  } catch (error) {
+    statusLine.textContent = `Impossible de vider la corbeille : ${readableError(error)}`;
+  } finally {
+    try {
+      if (!canceled && selectedAccountId === accountId && selectedFolder === trashFolder.path && !viewingLocal) {
+        await refreshCurrentMessageList();
+        if (openedMessageId && !messages.some((message) => message.id === openedMessageId)) resetMessageContent();
+        const remaining = new Set(messages.map((message) => message.id));
+        for (const id of selectedMessageIds) if (!remaining.has(id)) selectedMessageIds.delete(id);
+        updateBulkActions();
+        renderMessages(searchInput.value);
+      }
+    } finally {
+      trashInProgress = false;
+      updateFolderActions();
+    }
+  }
+}
+
 async function moveMessagesToTrash(messageIds, { confirmPermanent = true } = {}) {
-  if (trashInProgress) return;
+  if (trashInProgress || fullFolderLoading) return;
   const ids = new Set(messageIds.map(String));
   const targets = messages.filter((message) => ids.has(message.id));
   if (!targets.length) throw new Error('Aucun message à supprimer.');
@@ -3047,7 +3127,7 @@ async function moveMessagesToTrash(messageIds, { confirmPermanent = true } = {})
   if (remoteMessages.some((message) => message.accountId !== selectedAccountId)) {
     throw new Error('Les messages doivent appartenir au compte actuellement ouvert.');
   }
-  const trashFolder = folders.find((folder) => /trash/i.test(folder.specialUse || '') || /corbeille|trash/i.test(folder.name || ''));
+  const trashFolder = toolbarFolder('trash');
   if (remoteMessages.length && !trashFolder) throw new Error('Aucun dossier Corbeille détecté pour ce compte.');
   const alreadyInTrash = remoteMessages.filter((message) => message.folder === trashFolder?.path);
   const toTrash = remoteMessages.filter((message) => message.folder !== trashFolder?.path);
@@ -3059,6 +3139,7 @@ async function moveMessagesToTrash(messageIds, { confirmPermanent = true } = {})
   const trashButton = document.querySelector('#bulk-trash');
   trashInProgress = true;
   trashButton.disabled = true;
+  updateFolderActions();
   statusLine.textContent = `Traitement de ${targets.length} message(s)…`;
   try {
     for (const message of localMessages) {
@@ -3066,11 +3147,13 @@ async function moveMessagesToTrash(messageIds, { confirmPermanent = true } = {})
       processedIds.add(message.id);
     }
     for (const [batch, permanent] of [[toTrash, false], [confirmPermanent ? alreadyInTrash : [], true]]) {
-      if (!batch.length) continue;
-      const result = await window.gestionMail.trashRemoteMessages(accountId, batch.map((message) => message.id), trashFolder.path, permanent);
-      result.processedIds.forEach((id) => processedIds.add(id));
-      errors.push(...result.errors);
-      if (result.errors.length) break;
+      for (let offset = 0; offset < batch.length; offset += 500) {
+        const result = await window.gestionMail.trashRemoteMessages(accountId, batch.slice(offset, offset + 500).map((message) => message.id), trashFolder.path, permanent);
+        result.processedIds.forEach((id) => processedIds.add(id));
+        errors.push(...result.errors);
+        if (errors.length) break;
+      }
+      if (errors.length) break;
     }
   } catch (error) {
     errors.push(readableError(error));
@@ -3083,6 +3166,7 @@ async function moveMessagesToTrash(messageIds, { confirmPermanent = true } = {})
     } finally {
       trashInProgress = false;
       trashButton.disabled = false;
+      updateFolderActions();
     }
   }
   const processed = processedIds.size;
@@ -3128,12 +3212,12 @@ function clearMessageSelection() {
 
 async function refreshCurrentMessageList() {
   if (searchScope.value === 'global' && searchInput.value.trim()) messages = await window.gestionMail.searchMessages(searchInput.value.trim());
-  else if (viewingLocal) messages = await window.gestionMail.listMessages('__local__', selectedFolder);
-  else messages = await window.gestionMail.listMessages(selectedAccountId, selectedFolder);
+  else messages = await window.gestionMail.listMessages(viewingLocal ? '__local__' : selectedAccountId, selectedFolder, showAllFolderMessages);
   renderMessages(searchInput.value);
 }
 
 function renderMessages(filter = '') {
+  updateFolderActions();
   const query = filter.trim().toLocaleLowerCase('fr');
   let visible = query
     ? messages.filter((message) => `${message.sender} ${message.subject} ${message.preview}`.toLocaleLowerCase('fr').includes(query))
@@ -3312,7 +3396,7 @@ function showMessageContextMenu(event, message, row) {
   const messageAccount = accounts.find((account) => account.id === message.accountId);
   const canEditServer = !isLocalMessage && messageAccount?.protocol !== 'pop3';
   const archiveFolder = folders.find((folder) => /archive/i.test(folder.specialUse || '') || /archive/i.test(folder.name || ''));
-  const trashFolder = folders.find((folder) => /trash/i.test(folder.specialUse || '') || /corbeille|trash/i.test(folder.name || ''));
+  const trashFolder = toolbarFolder('trash');
   showContextMenu(event, [
     { label: 'Ouvrir le message', action: () => openMessage(message.id, row) },
     { label: 'Ouvrir dans une nouvelle fenêtre', action: () => window.gestionMail.openMessageWindow(message.id) },
@@ -3449,8 +3533,9 @@ async function openSettingsDialog() {
 }
 
 async function synchroniseCurrentFolder(automatic = false) {
-  if (!selectedAccountId || viewingLocal || syncInProgress) return;
+  if (!selectedAccountId || viewingLocal || syncInProgress || trashInProgress || fullFolderLoading) return;
   syncInProgress = true;
+  updateFolderActions();
   const syncingAccountId = selectedAccountId;
   const syncingFolder = selectedFolder;
   syncButton.disabled = true;
@@ -3461,7 +3546,8 @@ async function synchroniseCurrentFolder(automatic = false) {
   try {
     const result = await window.gestionMail.syncMessages(syncingAccountId, syncingFolder);
     if (selectedAccountId !== syncingAccountId || selectedFolder !== syncingFolder) return;
-    messages = result.messages;
+    messages = showAllFolderMessages ? await window.gestionMail.listMessages(syncingAccountId, syncingFolder, true) : result.messages;
+    if (selectedAccountId !== syncingAccountId || selectedFolder !== syncingFolder) return;
     renderMessages(searchInput.value);
     const newMessages = messages.filter((message) => !previousIds.has(message.id));
     if (automatic && currentSettings.notificationsEnabled && newMessages.length) {
@@ -3476,6 +3562,7 @@ async function synchroniseCurrentFolder(automatic = false) {
     statusLine.textContent = `Échec${automatic ? ' de l’actualisation automatique' : ''} : ${readableError(error)}`;
   } finally {
     syncInProgress = false;
+    updateFolderActions();
     syncButton.disabled = !selectedAccountId || viewingLocal;
     syncButton.textContent = '↻';
     syncButton.title = 'Actualiser';
@@ -3483,6 +3570,7 @@ async function synchroniseCurrentFolder(automatic = false) {
 }
 
 async function selectFolder(folderPath, updateStatus = true) {
+  showAllFolderMessages = false;
   selectedMessageIds.clear();
   updateBulkActions();
   viewingLocal = false;
@@ -3519,6 +3607,7 @@ async function loadLocalFolders() {
 }
 
 async function selectLocalFolder(folder) {
+  showAllFolderMessages = false;
   selectedMessageIds.clear();
   updateBulkActions();
   viewingLocal = true;
@@ -3599,7 +3688,7 @@ async function copyMessageIntoLocalFolder(messageId, folder) {
   await window.gestionMail.copyMessageToLocal(messageId, folder.id);
   await loadLocalFolders();
   if (viewingLocal && selectedFolder === `local:${folder.id}`) {
-    messages = await window.gestionMail.listMessages('__local__', selectedFolder);
+    messages = await window.gestionMail.listMessages('__local__', selectedFolder, showAllFolderMessages);
     renderMessages(searchInput.value);
   }
   statusLine.textContent = `Message copié dans le dossier local « ${folder.name} » avec ses pièces jointes.`;
@@ -3643,6 +3732,21 @@ async function openMessage(messageId, row) {
       subject: prefixedSubject('Re', message.subject),
       body: `\n\n--- Message d’origine ---\nDe : ${message.sender || ''}\nDate : ${message.receivedAt ? new Date(message.receivedAt).toLocaleString('fr-FR') : ''}\nObjet : ${message.subject || ''}\n\n${message.textBody || ''}`
     }));
+    const replyAll = document.createElement('button');
+    replyAll.type = 'button';
+    replyAll.className = 'secondary';
+    replyAll.textContent = '↩ Répondre à tous';
+    replyAll.title = 'Répondre à tous';
+    replyAll.disabled = !selectedAccountId;
+    replyAll.addEventListener('click', async () => {
+      try {
+        const prefill = await window.gestionMail.prepareReplyAll(message.id, selectedAccountId);
+        if (prefill.accountId !== selectedAccountId) await selectAccount(prefill.accountId);
+        await openComposer(prefill);
+      } catch (error) {
+        statusLine.textContent = `Impossible de répondre à tous : ${readableError(error)}`;
+      }
+    });
     const forward = document.createElement('button');
     forward.type = 'button';
     forward.className = 'secondary';
@@ -3671,7 +3775,7 @@ async function openMessage(messageId, row) {
         statusLine.textContent = `Échec : ${readableError(error)}`;
       }
     });
-    actions.append(reply, forward, markUnread);
+    actions.append(reply, replyAll, forward, markUnread);
     const selectedHeaderAddresses = new Map();
     const addSelectedContacts = document.createElement('button');
     addSelectedContacts.type = 'button';
@@ -4172,7 +4276,7 @@ document.querySelector('#drafts-button').addEventListener('click', async () => {
   }
 });
 trashFolderButton.addEventListener('click', async () => {
-  const trashFolder = folders.find((folder) => /trash/i.test(folder.specialUse || '') || /corbeille|trash/i.test(folder.name || ''));
+  const trashFolder = toolbarFolder('trash');
   if (!trashFolder) {
     statusLine.textContent = 'Aucun dossier Corbeille détecté pour ce compte.';
     return;
@@ -4678,6 +4782,10 @@ document.querySelector('#bulk-unread').addEventListener('click', () => setSelect
   statusLine.textContent = readableError(error);
 }));
 document.querySelector('#bulk-clear').addEventListener('click', clearMessageSelection);
+document.querySelector('#select-folder-all').addEventListener('click', selectAllFolderMessages);
+document.querySelector('#empty-trash').addEventListener('click', () => emptyCurrentTrash().catch((error) => {
+  statusLine.textContent = readableError(error);
+}));
 document.querySelector('#bulk-apply-target').addEventListener('click', async () => {
   const selected = selectedMessages();
   if (!selected.length || !bulkTarget.value) return;

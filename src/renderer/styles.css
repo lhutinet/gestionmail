@@ -153,6 +153,8 @@ nav { display: grid; gap: 4px; }
 .toolbar { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; min-height: 93px; padding: 18px 32px; border-bottom: 1px solid #dfe4ea; background: white; }
 .toolbar h1 { margin: 0; font-size: 22px; }
 .toolbar-actions { display: flex; align-items: center; gap: 10px; }
+.folder-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 18px; border-bottom: 1px solid var(--skin-border); background: var(--skin-surface-soft); }
+.folder-actions button { padding: 6px 10px; }
 .auto-sync { display: flex; align-items: center; gap: 6px; color: #667386; font-size: 12px; font-weight: 600; }
 .auto-sync select { width: auto; padding: 8px; }
 .secondary { padding: 9px 13px; border: 1px solid #ccd5df; border-radius: 8px; color: #344052; background: white; }

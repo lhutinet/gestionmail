@@ -245,6 +245,18 @@ async function loadMessage() {
       window.alert(`Impossible de transférer : ${readableError(error)}`);
     }
   });
+  const replyAll = document.createElement('button');
+  replyAll.type = 'button';
+  replyAll.textContent = '↩ Répondre à tous';
+  replyAll.title = 'Répondre à tous';
+  replyAll.addEventListener('click', async () => {
+    try {
+      const prefill = await window.gestionMail.prepareReplyAll(message.id);
+      await window.gestionMail.requestComposer(prefill);
+    } catch (error) {
+      window.alert(`Impossible de répondre à tous : ${readableError(error)}`);
+    }
+  });
   const addContacts = document.createElement('button');
   addContacts.type = 'button';
   addContacts.className = 'icon-action';
@@ -283,7 +295,7 @@ async function loadMessage() {
       createGroup.disabled = false;
     }
   });
-  contactActions.append(reply, forward, addContacts, createGroup);
+  contactActions.append(reply, replyAll, forward, addContacts, createGroup);
   const headers = document.createElement('div');
   headers.className = 'message-headers';
   const sender = createAddressLine('De', message.sender, selectedAddresses, updateActions);
@@ -361,6 +373,13 @@ async function loadMessage() {
       attachments.append(item);
     }
     headers.after(attachments);
+  }
+  if (!message.isRead) {
+    try {
+      await window.gestionMail.setMessageRead(message.id, true);
+    } catch (error) {
+      console.warn('Impossible de mettre à jour l’état lu du message.', error);
+    }
   }
 }
 

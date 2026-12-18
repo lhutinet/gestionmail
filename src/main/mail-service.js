@@ -169,7 +169,8 @@ async function syncPop3(account, fetchAll = false) {
         html: parsed.html,
         attachments: parsed.attachments,
         raw,
-        isRead: false
+        isRead: false,
+        preserveRead: true
       });
     }
     return { imported: selected.length, total: entries.length };
@@ -253,6 +254,46 @@ async function copyRemoteMessage(account, reference, destination) {
 
 async function deleteRemoteMessage(account, reference) {
   return applyRemoteMessageBatch(account, [reference]);
+}
+
+async function emptyRemoteTrash(account, folderPath) {
+  if (account.protocol !== 'imap') throw new Error('La corbeille serveur nécessite un compte IMAP.');
+  const client = imapClient(account);
+  await client.connect();
+  let lock;
+  try {
+    const mailboxes = await client.list();
+    const trash = mailboxes.find((folder) => String(folder.specialUse || '').toLowerCase() === '\\trash') ||
+      mailboxes.find((folder) => !folder.specialUse && /^(corbeille|trash|deleted items)$/i.test(folder.name || folder.path));
+    if (!trash || trash.path !== folderPath || trash.flags?.has('\\Noselect') || trash.path.toUpperCase() === 'INBOX') {
+      throw new Error('Le dossier sélectionné n’est pas la corbeille du compte.');
+    }
+    lock = await client.getMailboxLock(trash.path);
+    const uids = await client.search({ all: true }, { uid: true });
+    if (!Array.isArray(uids)) throw new Error('Impossible de lister les messages de la corbeille.');
+    let failure = null;
+    for (let offset = 0; offset < uids.length; offset += 500) {
+      try {
+        const deleted = await client.messageDelete(uids.slice(offset, offset + 500).join(','), { uid: true });
+        if (!deleted) throw new Error('Le serveur a refusé la suppression.');
+      } catch (error) {
+        failure = error;
+        break;
+      }
+    }
+    const remaining = await client.search({ all: true }, { uid: true });
+    if (!Array.isArray(remaining)) throw new Error('Impossible de vérifier le contenu restant de la corbeille.');
+    reconcileRemoteFolderMessages(account.id, trash.path, remaining.map((uid) => `imap-${trash.path}-${uid}`));
+    const remainingSet = new Set(remaining);
+    const deleted = uids.filter((uid) => !remainingSet.has(uid)).length;
+    if (failure || deleted !== uids.length) {
+      throw new Error(`${deleted} message(s) supprimé(s). ${failure?.message || 'Des messages restent dans la corbeille.'}`);
+    }
+    return { deleted, remaining: remaining.length };
+  } finally {
+    if (lock) lock.release();
+    await client.logout().catch(() => undefined);
+  }
 }
 
 async function createRemoteFolder(account, folderPath) {
@@ -359,6 +400,7 @@ module.exports = {
   deleteRemoteFolder,
   deleteRemoteMessage,
   applyRemoteMessageBatch,
+  emptyRemoteTrash,
   listFolders,
   moveRemoteMessage,
   renameRemoteFolder,

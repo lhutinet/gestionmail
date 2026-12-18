@@ -30,8 +30,9 @@ Le 9 novembre 2026, `npm.cmd run check` et `npm.cmd run smoke` ont réussi avec 
 
 ## Travail terminé ou intégré
 
-- La version déclarée est `1.0.6`. Elle améliore la suppression groupée IMAP et rétablit le raccourci Suppr lorsque la dernière case cochée garde le focus.
-- `TODO.md` et `todos.json` contiennent 19 tâches terminées et aucune tâche ouverte. Les derniers retours traités couvrent les actions Répondre et Transférer visibles dans les deux lecteurs de message, ainsi que la création fiable de dossiers IMAP depuis une boîte de dialogue Monmail.
+- La version déclarée est `1.0.7`. Elle ajoute le vidage de la corbeille, la sélection complète d’un dossier, la réponse à tous et améliore le compteur de messages non lus dans Windows.
+- La TODO du 18 décembre 2026 contient trois tâches terminées et aucune tâche ouverte. Elle couvre le vidage complet de la corbeille IMAP, la sélection de tous les messages d’un dossier et la commande Répondre à tous dans les deux lecteurs. Le smoke test avec profil temporaire vérifie la suppression simulée de 501 messages, la sélection de 105 messages et la prise en compte de Reply-To, À et Cc.
+- Le compteur Windows affiche le nombre de messages non lus des boîtes de réception synchronisées. Les tests vérifient les nombres à plusieurs chiffres, l’exclusion des copies locales et de la corbeille, ainsi que la conservation de l’état lu en POP3.
 - Les derniers commits intègrent notamment la publication 1.0.x, la TODO locale, la sécurité IMAP, la lecture HTML, les liens de courriels et les apparences personnalisables.
 - Le workflow de Release Windows est en place pour les tags `v*`.
 - L'installateur NSIS et la version portable x64 sont configurés dans `package.json`.

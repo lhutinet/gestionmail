@@ -72,7 +72,10 @@ contextBridge.exposeInMainWorld('gestionMail', {
     ipcRenderer.on('local-folders:refreshed', listener);
     return () => ipcRenderer.removeListener('local-folders:refreshed', listener);
   },
-  listMessages: (accountId, folder) => ipcRenderer.invoke('messages:list', accountId, folder),
+  listMessages: (accountId, folder, all = false) => ipcRenderer.invoke('messages:list', accountId, folder, all),
+  selectFolderAll: (accountId, folder) => ipcRenderer.invoke('messages:select-folder-all', accountId, folder),
+  emptyTrash: (accountId, folder) => ipcRenderer.invoke('messages:empty-trash', accountId, folder),
+  prepareReplyAll: (messageId, accountId) => ipcRenderer.invoke('messages:reply-all', messageId, accountId),
   searchMessages: (query) => ipcRenderer.invoke('messages:search', query),
   getUnreadCount: () => ipcRenderer.invoke('messages:unread-count'),
   getMessage: (messageId) => ipcRenderer.invoke('messages:get', messageId),

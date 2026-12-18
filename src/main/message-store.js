@@ -336,7 +336,7 @@ function storeMessage(message) {
       text_body = excluded.text_body,
       html_body = excluded.html_body,
       raw_message = excluded.raw_message,
-      is_read = excluded.is_read
+      is_read = CASE WHEN ? THEN messages.is_read ELSE excluded.is_read END
   `);
   const text = String(message.text || '').trim();
   statement.run(
@@ -353,7 +353,8 @@ function storeMessage(message) {
     String(message.html || ''),
     message.raw ? Buffer.from(message.raw) : null,
     message.isRead ? 1 : 0,
-    new Date().toISOString()
+    new Date().toISOString(),
+    message.preserveRead ? 1 : 0
   );
 
   const removeAttachments = db().prepare('DELETE FROM attachments WHERE message_id = ?');
@@ -387,7 +388,25 @@ function listMessages(accountId, folder = 'INBOX', limit = 100) {
      WHERE account_id = ? AND folder = ?
      ORDER BY COALESCE(received_at, created_at) DESC
      LIMIT ?
-  `).all(accountId, folder, Math.min(Math.max(Number(limit) || 100, 1), 500)).map(addConversationKey);
+  `).all(accountId, folder, limit === null ? -1 : Math.min(Math.max(Number(limit) || 100, 1), 500)).map(addConversationKey);
+}
+
+function getReplyAddressSource(id) {
+  const source = db().prepare(`
+    SELECT messages.sender, messages.recipients, messages.raw_message AS raw,
+           CASE WHEN messages.account_id = '__local__' THEN local_folders.owner_account_id
+                ELSE messages.account_id END AS accountId
+      FROM messages
+      LEFT JOIN local_folders ON messages.account_id = '__local__' AND messages.folder = 'local:' || local_folders.id
+     WHERE messages.id = ?
+  `).get(id);
+  if (!source) throw new Error('Message introuvable.');
+  const raw = Buffer.from(source.raw || []);
+  const crlfEnd = raw.indexOf('\r\n\r\n');
+  const lfEnd = raw.indexOf('\n\n');
+  const end = crlfEnd >= 0 ? crlfEnd : lfEnd;
+  return { accountId: source.accountId, sender: source.sender, recipients: source.recipients,
+    headers: end >= 0 ? raw.subarray(0, end) : null };
 }
 
 function reconcileRemoteFolderMessages(accountId, folder, activeRemoteIds) {
@@ -469,7 +488,9 @@ function searchMessages(criteria, limit = 300) {
 }
 
 function countUnreadMessages() {
-  return Number(db().prepare('SELECT COUNT(*) AS count FROM messages WHERE is_read = 0').get().count || 0);
+  return Number(db().prepare(
+    "SELECT COUNT(*) AS count FROM messages WHERE is_read = 0 AND account_id <> '__local__' AND folder = 'INBOX' COLLATE NOCASE"
+  ).get().count || 0);
 }
 
 function checkpointDatabase() {
@@ -1581,6 +1602,7 @@ module.exports = {
   getLocalFolderPath,
   getMessage,
   getMessageReference,
+  getReplyAddressSource,
   listMessages,
   listContacts,
   listContactGroups,
