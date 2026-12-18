@@ -140,10 +140,10 @@ Ce document conserve les choix confirmés par le code, la configuration ou l'his
 
 ## Convention « fais un git »
 
-**Décision** — Codex ne crée aucun commit ni push spontanément. En revanche, la formule « fais un git » autorise en une seule instruction la vérification du périmètre, la création d'un commit au message détaillé et le push immédiat de la branche active, sans seconde confirmation.
+**Décision** — Codex ne crée aucun commit ni push spontanément. Les formules « fais un git », « faire git » et « on fait un git » autorisent en une seule instruction la vérification du périmètre, la création d'un commit au message détaillé et le push immédiat de la branche active, sans seconde confirmation.
 
 **Raison** — Cette convention évite les confirmations répétitives tout en laissant au propriétaire l'initiative de la publication du travail.
 
 **Vérifications associées** — Lors d'un « fais un git », ne pas lancer de compilation, de smoke test, de diagnostic réel ou d'autres vérifications superflues sauf demande explicite. Effectuer seulement les contrôles Git nécessaires pour délimiter et enregistrer les changements.
 
-**Exception pour les tags** — Un tag `v*` déclenche une publication Windows. La création ou le push d'un tag exige donc une demande explicite mentionnant le tag ou la publication et n'est pas incluse dans la formule « fais un git ». La formulation abrégée `v1.03` constitue une demande explicite de publication du tag SemVer correspondant `v1.0.3`, avec vérification de la Release.
+**Convention de publication** — Les formules « on fait une version », « fais une version » et « on fait une version et on push » autorisent la préparation et la publication complètes de la version Windows. Incrémenter le patch SemVer par défaut, mettre à jour les versions dans le projet, créer le commit, pousser la branche active, créer et pousser le tag correspondant, puis vérifier la réussite de la Release GitHub et ses fichiers Windows. Si la version est déjà préparée et poussée, reprendre directement sa publication. La formulation abrégée `v1.03` autorise la publication du tag SemVer correspondant `v1.0.3`. La formule « fais un git » seule autorise uniquement le commit et le push de la branche.

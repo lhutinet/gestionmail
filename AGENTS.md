@@ -95,7 +95,8 @@ git diff --check
 - Ne jamais ajouter les dépendances, caches, sorties de compilation, journaux ou données utilisateur.
 - Ne pas créer de tag ou de Release GitHub sans demande explicite : un tag `v*` déclenche la construction et la publication Windows.
 - Ne jamais créer de commit ni effectuer de push spontanément.
-- La formule « fais un git » constitue une demande explicite complète : vérifier le périmètre, créer un commit avec un message détaillé, puis pousser directement la branche active sans demander de confirmation supplémentaire.
+- Les formules « fais un git », « faire git » et « on fait un git » constituent une demande explicite complète : vérifier le périmètre, créer un commit avec un message détaillé, puis pousser directement la branche active sans demander de confirmation supplémentaire.
 - Lorsque le propriétaire demande « fais un git », ne pas lancer de compilation, de smoke test, de diagnostic ou d'autres vérifications superflues sauf demande explicite ; se limiter aux contrôles Git nécessaires au commit et au push.
-- La création ou le push d'un tag reste une opération distincte, car un tag `v*` déclenche une publication Windows ; elle exige une demande explicite mentionnant le tag ou la publication.
+- Les formules « on fait une version », « fais une version » et « on fait une version et on push » constituent une demande explicite de publication complète : préparer la prochaine version SemVer (incrément du patch par défaut, sauf version précisée), mettre à jour les versions du projet, créer le commit et pousser la branche active, créer et pousser le tag correspondant, puis vérifier la réussite de la Release GitHub et la présence des fichiers Windows. Si la version est déjà préparée et poussée, reprendre directement sa publication. Aucune confirmation supplémentaire n'est nécessaire.
+- Un simple « fais un git » n'autorise pas la publication par tag. Celle-ci est autorisée par une demande de version, de publication ou de tag.
 - Une demande formulée sous la forme `v1.03` constitue cette demande explicite : l’interpréter au format SemVer `v1.0.3`, créer et pousser ce tag, puis vérifier le résultat de la Release GitHub.
