@@ -9,6 +9,11 @@ const localFolderList = document.querySelector('#local-folder-list');
 const mailToolbarShortcuts = document.querySelector('#mail-toolbar-shortcuts');
 const localSidebar = document.querySelector('.local-sidebar');
 const localSidebarToggle = document.querySelector('#toggle-local-sidebar');
+const steelLocalResizer = document.querySelector('#steel-local-resizer');
+const steelFavoritesResizer = document.querySelector('#steel-favorites-resizer');
+const steelMailResizer = document.querySelector('#steel-mail-resizer');
+const steelReaderLayoutSelect = document.querySelector('#steel-reader-layout');
+const accountSidebar = document.querySelector('.sidebar');
 const localSidebarAccount = document.querySelector('#local-sidebar-account');
 const folderCopyProgress = document.querySelector('#folder-copy-progress');
 const folderCopyProgressLabel = document.querySelector('#folder-copy-progress-label');
@@ -214,6 +219,7 @@ let currentSettings = {
   notificationsEnabled: true,
   fontSize: 15,
   interfaceSkin: 'classic',
+  interfaceLayout: 'standard',
   interfaceColor: '#6ee7d2',
   cornerRadius: 9,
   backgroundImage: '',
@@ -229,10 +235,43 @@ let pendingBackgroundImage = '';
 let pendingBackgroundImageUrl = '';
 const lastAccountStorageKey = 'gestionmail.lastAccountId';
 const columnWidthsStorageKey = 'gestionmail.columnWidths';
+const steelColumnWidthsStorageKey = 'gestionmail.columnWidths.steel';
 const localSidebarCollapsedStorageKey = 'gestionmail.localSidebarCollapsed';
+const steelLocalSidebarCollapsedStorageKey = 'gestionmail.localSidebarCollapsed.steel';
+const steelLocalHeightStorageKey = 'gestionmail.localHeight.steel';
+const steelReaderLayoutStorageKey = 'gestionmail.readerLayout.steel';
 const composeGeometryStorageKey = 'gestionmail.composeGeometry';
 const defaultColumnWidths = { local: 190, accounts: 250, messages: 360 };
+const steelColumnWidths = { local: 155, accounts: 175, messages: 610 };
+let columnLayout = 'standard';
 let columnWidths = { ...defaultColumnWidths };
+let steelLocalHeight = Number(localStorage.getItem(steelLocalHeightStorageKey)) || null;
+let steelReaderLayout = localStorage.getItem(steelReaderLayoutStorageKey) === 'stacked' ? 'stacked' : 'side';
+const steelPaneHeights = {
+  favorites: {
+    panel: favoriteList,
+    separator: steelFavoritesResizer,
+    key: 'gestionmail.favoritesHeight.steel',
+    variable: '--steel-favorites-height',
+    min: 24,
+    max: () => Math.max(24, accountSidebar.clientHeight - 160),
+    defaultHeight: () => null,
+    visible: () => columnLayout === 'steel'
+  },
+  messages: {
+    panel: messageList,
+    separator: steelMailResizer,
+    key: 'gestionmail.messagesHeight.steel',
+    variable: '--steel-messages-height',
+    min: 100,
+    max: () => Math.max(100, mailView.clientHeight - 125),
+    defaultHeight: () => Math.round((mailView.clientHeight - 5) / 2),
+    visible: () => columnLayout === 'steel' && steelReaderLayout === 'stacked' && !mailView.hidden
+  }
+};
+for (const pane of Object.values(steelPaneHeights)) {
+  pane.height = Number(localStorage.getItem(pane.key)) || null;
+}
 
 function applyInterfaceFontSize(value) {
   const size = [13, 14, 15, 16, 17].includes(Number(value)) ? Number(value) : 15;
@@ -333,12 +372,27 @@ window.addEventListener('resize', () => {
 });
 
 function applyInterfaceSkin(value) {
-  const skin = ['classic', 'ocean', 'graphite', 'sand', 'neon', 'candy', 'forest'].includes(String(value)) ? String(value) : 'classic';
+  const skin = ['classic', 'ocean', 'graphite', 'sand', 'neon', 'candy', 'forest', 'steel'].includes(String(value)) ? String(value) : 'classic';
   document.documentElement.dataset.skin = skin;
+}
+
+function applyInterfaceLayout(value) {
+  const compact = value === 'compact';
+  document.documentElement.dataset.layout = compact ? 'compact' : 'standard';
+  const layout = compact ? 'steel' : 'standard';
+  if (layout !== columnLayout) {
+    columnLayout = layout;
+    loadColumnWidths();
+    applyColumnWidths();
+    loadLocalSidebarCollapsed();
+  }
+  applySteelReaderLayout();
+  renderMailToolbarShortcuts();
 }
 
 function applyInterfaceAppearance(settings) {
   applyInterfaceSkin(settings.interfaceSkin);
+  applyInterfaceLayout(settings.interfaceLayout ?? (settings.interfaceSkin === 'steel' ? 'compact' : 'standard'));
   const radius = Math.min(28, Math.max(4, Number(settings.cornerRadius) || 9));
   const dim = Math.min(70, Math.max(0, Number(settings.backgroundDim) || 0));
   const backgroundUrl = String(settings.backgroundImageUrl || '');
@@ -439,7 +493,9 @@ document.addEventListener('keydown', (event) => {
 });
 window.addEventListener('blur', closeContextMenu);
 window.addEventListener('resize', closeContextMenu);
-document.addEventListener('scroll', closeContextMenu, true);
+document.addEventListener('scroll', (event) => {
+  if (!contextMenu?.contains(event.target)) closeContextMenu();
+}, true);
 
 function contextualItemsForButton(button) {
   const label = String(button.title || button.getAttribute('aria-label') || button.textContent || 'Exécuter').trim();
@@ -455,7 +511,7 @@ function contextualItemsForButton(button) {
     'settings-button': [{
       label: 'Rechercher les mises à jour',
       action: async () => {
-        await openSettingsDialog();
+        await openSettingsDialog('updates');
         document.querySelector('#check-updates').click();
       }
     }],
@@ -470,7 +526,7 @@ function contextualItemsForButton(button) {
   const items = [{ label, action: () => button.click() }];
   if (related.some((item) => !item.hidden)) items.push({ separator: true }, ...related);
   if (button.classList.contains('mail-toolbar-shortcut')) {
-    items.push({ separator: true }, { label: 'Personnaliser cette barre…', action: () => openSettingsDialog() });
+    items.push({ separator: true }, { label: 'Personnaliser cette barre…', action: () => openSettingsDialog('mail') });
   }
   return items;
 }
@@ -513,19 +569,38 @@ document.addEventListener('contextmenu', (event) => {
   showContextMenu(event, items);
 });
 
-try {
-  const savedColumnWidths = JSON.parse(localStorage.getItem(columnWidthsStorageKey) || '{}');
-  for (const name of Object.keys(defaultColumnWidths)) {
-    const value = Number(savedColumnWidths[name]);
-    if (Number.isFinite(value)) columnWidths[name] = value;
-  }
-} catch {
-  columnWidths = { ...defaultColumnWidths };
+function currentColumnDefaults() {
+  return columnLayout === 'steel' ? steelColumnWidths : defaultColumnWidths;
 }
+
+function currentColumnStorageKey() {
+  return columnLayout === 'steel' ? steelColumnWidthsStorageKey : columnWidthsStorageKey;
+}
+
+function loadColumnWidths() {
+  columnWidths = { ...currentColumnDefaults() };
+  try {
+    const savedColumnWidths = JSON.parse(localStorage.getItem(currentColumnStorageKey()) || '{}');
+    for (const name of Object.keys(columnWidths)) {
+      const value = Number(savedColumnWidths[name]);
+      if (Number.isFinite(value) && value > 0) columnWidths[name] = value;
+    }
+  } catch {
+    columnWidths = { ...currentColumnDefaults() };
+  }
+}
+
+loadColumnWidths();
 
 function constrainColumnWidths() {
   const dividerWidth = 10;
   const minimumContentWidth = 480;
+  if (columnLayout === 'steel') {
+    columnWidths.accounts = Math.max(165, Math.min(columnWidths.accounts, 430, window.innerWidth - minimumContentWidth - dividerWidth));
+    const mainWidth = window.innerWidth - columnWidths.accounts - dividerWidth;
+    columnWidths.messages = Math.max(240, Math.min(columnWidths.messages, Math.max(240, mainWidth - 280)));
+    return;
+  }
   columnWidths.local = Math.max(150, Math.min(columnWidths.local, 360));
   columnWidths.accounts = Math.max(190, Math.min(columnWidths.accounts, 430));
   const maximumSidebars = Math.max(340, window.innerWidth - dividerWidth - minimumContentWidth);
@@ -551,7 +626,7 @@ function applyColumnWidths() {
 }
 
 function saveColumnWidths() {
-  localStorage.setItem(columnWidthsStorageKey, JSON.stringify(columnWidths));
+  localStorage.setItem(currentColumnStorageKey(), JSON.stringify(columnWidths));
 }
 
 function changeColumnWidth(name, value, save = false) {
@@ -563,14 +638,201 @@ function changeColumnWidth(name, value, save = false) {
 function setLocalSidebarCollapsed(collapsed, save = false) {
   document.body.classList.toggle('local-sidebar-collapsed', collapsed);
   localSidebarToggle.setAttribute('aria-expanded', String(!collapsed));
+  document.querySelector('[data-steel-action="local"]').setAttribute('aria-expanded', String(!collapsed));
   localSidebarToggle.title = collapsed ? 'Afficher le stockage local' : 'Réduire le stockage local';
   localSidebarToggle.querySelector('span').textContent = collapsed ? '›' : '‹';
-  if (save) localStorage.setItem(localSidebarCollapsedStorageKey, String(collapsed));
+  applySteelLocalHeight();
+  if (save) localStorage.setItem(currentLocalSidebarStorageKey(), String(collapsed));
 }
 
-setLocalSidebarCollapsed(localStorage.getItem(localSidebarCollapsedStorageKey) === 'true');
+function defaultSteelLocalHeight() {
+  return Math.round(Math.min(window.innerHeight * .27, 220));
+}
+
+function maximumSteelLocalHeight() {
+  return Math.max(100, window.innerHeight - 35 - 5 - 180);
+}
+
+function applySteelLocalHeight() {
+  if (columnLayout !== 'steel') return;
+  const maximum = maximumSteelLocalHeight();
+  const height = Math.round(Math.max(100, Math.min(steelLocalHeight ?? defaultSteelLocalHeight(), maximum)));
+  document.documentElement.style.setProperty('--steel-local-height', `${height}px`);
+  const collapsed = document.body.classList.contains('local-sidebar-collapsed');
+  steelLocalResizer.setAttribute('aria-valuemin', '100');
+  steelLocalResizer.setAttribute('aria-valuemax', String(maximum));
+  steelLocalResizer.setAttribute('aria-valuenow', String(height));
+  steelLocalResizer.setAttribute('aria-valuetext', collapsed ? 'Stockage local réduit' : `${height} pixels`);
+}
+
+function changeSteelLocalHeight(height, save = false) {
+  steelLocalHeight = Math.round(Math.max(100, Math.min(height, maximumSteelLocalHeight())));
+  applySteelLocalHeight();
+  if (save) localStorage.setItem(steelLocalHeightStorageKey, String(steelLocalHeight));
+}
+
+function applySteelPaneHeight(pane) {
+  if (!pane.visible()) return;
+  const maximum = pane.max();
+  const desired = pane.height ?? pane.defaultHeight();
+  const rootStyle = document.documentElement.style;
+  if (pane === steelPaneHeights.favorites) rootStyle.setProperty('--steel-favorites-max', `${maximum}px`);
+  if (desired === null) rootStyle.removeProperty(pane.variable);
+  else rootStyle.setProperty(pane.variable, `${Math.round(Math.max(pane.min, Math.min(desired, maximum)))}px`);
+  const displayed = Math.round(pane.panel.getBoundingClientRect().height);
+  pane.separator.setAttribute('aria-valuemin', String(pane.min));
+  pane.separator.setAttribute('aria-valuemax', String(maximum));
+  pane.separator.setAttribute('aria-valuenow', String(displayed));
+  pane.separator.setAttribute('aria-valuetext', `${displayed} pixels`);
+}
+
+function changeSteelPaneHeight(pane, height, save = false) {
+  pane.height = Math.round(Math.max(pane.min, Math.min(height, pane.max())));
+  applySteelPaneHeight(pane);
+  if (save) localStorage.setItem(pane.key, String(pane.height));
+}
+
+function applySteelReaderLayout() {
+  steelReaderLayoutSelect.value = steelReaderLayout;
+  mailView.classList.toggle('steel-stacked', columnLayout === 'steel' && steelReaderLayout === 'stacked');
+  applySteelPaneHeight(steelPaneHeights.messages);
+}
+
+steelReaderLayoutSelect.addEventListener('change', () => {
+  steelReaderLayout = steelReaderLayoutSelect.value === 'stacked' ? 'stacked' : 'side';
+  localStorage.setItem(steelReaderLayoutStorageKey, steelReaderLayout);
+  applySteelReaderLayout();
+});
+
+for (const pane of Object.values(steelPaneHeights)) {
+  const separator = pane.separator;
+  separator.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !pane.visible()) return;
+    event.preventDefault();
+    separator.focus();
+    const startY = event.clientY;
+    const startHeight = pane.panel.getBoundingClientRect().height;
+    let moved = false;
+    separator.setPointerCapture(event.pointerId);
+    separator.classList.add('resizing');
+    document.body.classList.add('resizing-local-height');
+    const onMove = (moveEvent) => {
+      if (moveEvent.pointerId !== event.pointerId || !pane.visible()) return;
+      const delta = moveEvent.clientY - startY;
+      if (!moved && Math.abs(delta) < 3) return;
+      moved = true;
+      changeSteelPaneHeight(pane, startHeight + delta);
+    };
+    const onEnd = (endEvent) => {
+      if (endEvent.pointerId !== event.pointerId) return;
+      separator.removeEventListener('pointermove', onMove);
+      separator.removeEventListener('pointerup', onEnd);
+      separator.removeEventListener('pointercancel', onEnd);
+      separator.removeEventListener('lostpointercapture', onEnd);
+      separator.classList.remove('resizing');
+      document.body.classList.remove('resizing-local-height');
+      if (moved) localStorage.setItem(pane.key, String(pane.height));
+    };
+    separator.addEventListener('pointermove', onMove);
+    separator.addEventListener('pointerup', onEnd);
+    separator.addEventListener('pointercancel', onEnd);
+    separator.addEventListener('lostpointercapture', onEnd);
+  });
+  separator.addEventListener('keydown', (event) => {
+    if (!pane.visible() || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const direction = event.key === 'ArrowDown' ? 1 : -1;
+    changeSteelPaneHeight(pane, pane.panel.getBoundingClientRect().height + direction * (event.shiftKey ? 30 : 10), true);
+  });
+  separator.addEventListener('dblclick', () => {
+    if (!pane.visible()) return;
+    pane.height = null;
+    localStorage.removeItem(pane.key);
+    applySteelPaneHeight(pane);
+  });
+}
+
+const steelPaneResizeObserver = new ResizeObserver(() => {
+  for (const pane of Object.values(steelPaneHeights)) applySteelPaneHeight(pane);
+});
+steelPaneResizeObserver.observe(accountSidebar);
+steelPaneResizeObserver.observe(mailView);
+
+function currentLocalSidebarStorageKey() {
+  return columnLayout === 'steel' ? steelLocalSidebarCollapsedStorageKey : localSidebarCollapsedStorageKey;
+}
+
+function loadLocalSidebarCollapsed() {
+  const saved = localStorage.getItem(currentLocalSidebarStorageKey());
+  setLocalSidebarCollapsed(saved === null ? columnLayout === 'steel' : saved === 'true');
+}
+
+loadLocalSidebarCollapsed();
 localSidebarToggle.addEventListener('click', () => {
   setLocalSidebarCollapsed(!document.body.classList.contains('local-sidebar-collapsed'), true);
+});
+
+steelLocalResizer.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0 || columnLayout !== 'steel') return;
+  event.preventDefault();
+  steelLocalResizer.focus();
+  const startY = event.clientY;
+  const startHeight = localSidebar.getBoundingClientRect().height;
+  const wasCollapsed = document.body.classList.contains('local-sidebar-collapsed');
+  let moved = false;
+  steelLocalResizer.setPointerCapture(event.pointerId);
+  steelLocalResizer.classList.add('resizing');
+  document.body.classList.add('resizing-local-height');
+  const onMove = (moveEvent) => {
+    if (moveEvent.pointerId !== event.pointerId || columnLayout !== 'steel') return;
+    const delta = startY - moveEvent.clientY;
+    if (!moved && (wasCollapsed ? delta < 4 : Math.abs(delta) < 3)) return;
+    if (wasCollapsed && !moved) setLocalSidebarCollapsed(false, true);
+    moved = true;
+    changeSteelLocalHeight(startHeight + delta);
+  };
+  const onEnd = (endEvent) => {
+    if (endEvent.pointerId !== event.pointerId) return;
+    steelLocalResizer.removeEventListener('pointermove', onMove);
+    steelLocalResizer.removeEventListener('pointerup', onEnd);
+    steelLocalResizer.removeEventListener('pointercancel', onEnd);
+    steelLocalResizer.removeEventListener('lostpointercapture', onEnd);
+    steelLocalResizer.classList.remove('resizing');
+    document.body.classList.remove('resizing-local-height');
+    if (moved) localStorage.setItem(steelLocalHeightStorageKey, String(steelLocalHeight));
+  };
+  steelLocalResizer.addEventListener('pointermove', onMove);
+  steelLocalResizer.addEventListener('pointerup', onEnd);
+  steelLocalResizer.addEventListener('pointercancel', onEnd);
+  steelLocalResizer.addEventListener('lostpointercapture', onEnd);
+});
+steelLocalResizer.addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+  event.preventDefault();
+  const collapsed = document.body.classList.contains('local-sidebar-collapsed');
+  if (collapsed && event.key === 'ArrowDown') return;
+  if (collapsed) setLocalSidebarCollapsed(false, true);
+  const direction = event.key === 'ArrowUp' ? 1 : -1;
+  changeSteelLocalHeight(localSidebar.getBoundingClientRect().height + direction * (event.shiftKey ? 30 : 10), true);
+});
+steelLocalResizer.addEventListener('dblclick', () => {
+  steelLocalHeight = null;
+  localStorage.removeItem(steelLocalHeightStorageKey);
+  setLocalSidebarCollapsed(false, true);
+});
+
+document.querySelector('.steel-navigation').addEventListener('click', (event) => {
+  const action = event.target.closest('[data-steel-action]')?.dataset.steelAction;
+  if (action === 'mail') {
+    if (selectedAccountId) selectFolder('INBOX').catch((error) => { statusLine.textContent = readableError(error); });
+    return;
+  }
+  if (action === 'local') {
+    localSidebarToggle.click();
+    return;
+  }
+  const buttons = { contacts: '#contacts-button', calendar: '#calendar-button', todo: '#todo-button', ideas: '#ideas-button', settings: '#settings-button' };
+  if (buttons[action]) document.querySelector(buttons[action]).click();
 });
 
 for (const separator of document.querySelectorAll('[data-column-resize]')) {
@@ -602,13 +864,14 @@ for (const separator of document.querySelectorAll('[data-column-resize]')) {
     const direction = event.key === 'ArrowLeft' ? -1 : 1;
     changeColumnWidth(name, columnWidths[name] + direction * (event.shiftKey ? 30 : 10), true);
   });
-  separator.addEventListener('dblclick', () => changeColumnWidth(name, defaultColumnWidths[name], true));
+  separator.addEventListener('dblclick', () => changeColumnWidth(name, currentColumnDefaults()[name], true));
 }
 
 applyColumnWidths();
 window.addEventListener('resize', () => {
   applyColumnWidths();
   saveColumnWidths();
+  applySteelLocalHeight();
 });
 
 function showFolderCopyProgress(progress = {}) {
@@ -1882,9 +2145,34 @@ function insertComposeHtml(html) {
   queueDraftSave();
 }
 
-function signatureHtml() {
-  return composerData.signature ? `<div class="gestionmail-signature"><br>${composerData.signature}</div>` : '';
+function signatureHtml(html = composerData.signature) {
+  return html ? `<div class="gestionmail-signature"><br>${html}</div>` : '';
 }
+
+const signatureSelect = document.querySelector('#compose-signature');
+const signatureEditSelect = document.querySelector('#signature-edit-select');
+function renderSignatures() {
+  signatureSelect.replaceChildren(new Option('Signatures…', ''));
+  signatureEditSelect.replaceChildren(new Option('Nouvelle signature', ''));
+  for (const signature of composerData.signatures || []) {
+    signatureSelect.add(new Option(signature.name, signature.id));
+    signatureEditSelect.add(new Option(signature.name, signature.id));
+  }
+  signatureSelect.value = composerData.defaultSignatureId || '';
+}
+
+function showSignatureEditor(id = '') {
+  signatureEditSelect.value = id;
+  const signature = (composerData.signatures || []).find(item => item.id === id);
+  const temporary = document.createElement('div');
+  temporary.innerHTML = signature?.html || '';
+  document.querySelector('#signature-name').value = signature?.name || '';
+  signatureText.value = temporary.innerText;
+  document.querySelector('#signature-default').checked = signature?.id === composerData.defaultSignatureId || !composerData.signatures?.length;
+  document.querySelector('#delete-signature').disabled = !signature;
+  signatureError.textContent = '';
+}
+signatureEditSelect.addEventListener('change', () => showSignatureEditor(signatureEditSelect.value));
 
 composeBodyEditor.addEventListener('keyup', rememberComposeSelection);
 composeBodyEditor.addEventListener('mouseup', rememberComposeSelection);
@@ -1988,19 +2276,21 @@ document.querySelector('#compose-delete-template').addEventListener('click', asy
   }
 });
 document.querySelector('#compose-insert-signature').addEventListener('click', () => {
-  if (!composerData.signature) {
-    signatureText.value = '';
+  const signature = (composerData.signatures || []).find(item => item.id === signatureSelect.value);
+  if (!signature) {
+    showSignatureEditor();
     signatureError.textContent = 'Créez d’abord la signature de ce compte.';
     signatureDialog.showModal();
     return;
   }
-  insertComposeHtml(signatureHtml());
+  const inserted = composeBodyEditor.querySelector('.gestionmail-signature');
+  if (inserted) {
+    inserted.outerHTML = signatureHtml(signature.html);
+    queueDraftSave();
+  } else insertComposeHtml(signatureHtml(signature.html));
 });
 document.querySelector('#compose-edit-signature').addEventListener('click', () => {
-  const temporary = document.createElement('div');
-  temporary.innerHTML = composerData.signature || '';
-  signatureText.value = temporary.innerText;
-  signatureError.textContent = '';
+  showSignatureEditor(signatureSelect.value);
   signatureDialog.showModal();
 });
 document.querySelector('#compose-spellcheck').addEventListener('click', (event) => {
@@ -2011,16 +2301,34 @@ document.querySelector('#compose-spellcheck').addEventListener('click', (event) 
   event.currentTarget.title = `Vérification orthographique ${!enabled ? 'activée' : 'désactivée'}`;
   composeBodyEditor.focus();
 });
+document.querySelector('#compose-grammar').addEventListener('click', () => {
+  openGrammarReview(composeBodyEditor, queueDraftSave).catch(error => { composeError.textContent = readableError(error); });
+});
 document.querySelector('#close-signature').addEventListener('click', () => signatureDialog.close());
 document.querySelector('#cancel-signature').addEventListener('click', () => signatureDialog.close());
 signatureForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   signatureError.textContent = 'Enregistrement…';
   try {
-    const result = await window.gestionMail.saveSignature(selectedAccountId, plainTextToHtml(signatureText.value.trim()));
-    composerData.signature = result.signature;
+    composerData = await window.gestionMail.saveSignature(selectedAccountId, {
+      id: signatureEditSelect.value,
+      name: document.querySelector('#signature-name').value,
+      html: plainTextToHtml(signatureText.value.trim()),
+      isDefault: document.querySelector('#signature-default').checked
+    });
+    renderSignatures();
     signatureDialog.close();
     composeError.textContent = 'Signature enregistrée pour ce compte.';
+  } catch (error) {
+    signatureError.textContent = readableError(error);
+  }
+});
+document.querySelector('#delete-signature').addEventListener('click', async () => {
+  if (!signatureEditSelect.value) return;
+  try {
+    composerData = await window.gestionMail.deleteSignature(selectedAccountId, signatureEditSelect.value);
+    renderSignatures();
+    showSignatureEditor();
   } catch (error) {
     signatureError.textContent = readableError(error);
   }
@@ -2081,6 +2389,7 @@ async function openComposer(prefill = {}) {
     composerData = { signature: '', templates: [] };
   }
   renderComposeTemplates();
+  renderSignatures();
   resetComposeRecipients(prefill);
   composeForm.elements.subject.value = prefill.subject || '';
   resetComposeBody(prefill.body || '', prefill.htmlBody || '');
@@ -2175,6 +2484,97 @@ function renderAccounts() {
 
 function favoriteStorageKey() {
   return selectedAccountId ? `gestionmail.favorites.${selectedAccountId}` : '';
+}
+
+function serverFolderColorsStorageKey(accountId = selectedAccountId) {
+  return `gestionmail.folderColors.${accountId}`;
+}
+
+function folderColorPresetKey(accountId = selectedAccountId) {
+  return `gestionmail.folderColorPreset.${accountId}`;
+}
+
+function normalizeFolderPresetPart(value) {
+  return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+}
+
+function referenceFolderParts(folder, fallbackDelimiter) {
+  if (/^\\inbox$/i.test(folder.specialUse || '')) return [];
+  const parts = String(folder.path || '').split(folder.delimiter || fallbackDelimiter || '/').map(normalizeFolderPresetPart).filter(Boolean);
+  if (parts[0] === 'inbox') parts.shift();
+  return parts;
+}
+
+function referenceFolderColor(parts, rules) {
+  const matchingRules = rules.filter((rule) => (rule.descendants ? parts.length >= rule.path.length : parts.length === rule.path.length) &&
+    rule.path.every((part, index) => normalizeFolderPresetPart(part) === parts[index]));
+  matchingRules.sort((left, right) => right.path.length - left.path.length);
+  return matchingRules[0]?.color || '';
+}
+
+function seedReferenceFolderColors(accountId, accountFolders, { manual = false, preset = currentSettings.folderColorPreset } = {}) {
+  if (!accountId || !preset || localStorage.getItem(folderColorPresetKey(accountId)) === preset.id) return 0;
+  const delimiter = accountFolders.find((folder) => folder.delimiter)?.delimiter || '/';
+  const candidates = accountFolders.map((folder) => ({ folder, parts: referenceFolderParts(folder, delimiter) }));
+  const roots = new Set(candidates.map(({ parts }) => parts[0]));
+  if (!manual && !preset.requiredRoots.every((name) => roots.has(normalizeFolderPresetPart(name)))) return 0;
+  const colors = serverFolderColors(accountId);
+  let added = 0;
+  let matched = 0;
+  for (const { folder, parts } of candidates) {
+    const color = referenceFolderColor(parts, preset.rules);
+    if (!color) continue;
+    matched += 1;
+    if (colors.has(folder.path)) continue;
+    colors.set(folder.path, color);
+    added += 1;
+  }
+  if (!matched) return 0;
+  saveServerFolderColors(accountId, colors);
+  localStorage.setItem(folderColorPresetKey(accountId), preset.id);
+  return added;
+}
+
+function serverFolderColors(accountId = selectedAccountId) {
+  if (!accountId) return new Map();
+  try {
+    const saved = JSON.parse(localStorage.getItem(serverFolderColorsStorageKey(accountId)) || '[]');
+    const allowed = new Set(folderColorChoices.map(([color]) => color).filter(Boolean));
+    return new Map(Array.isArray(saved) ? saved.filter((entry) =>
+      Array.isArray(entry) && typeof entry[0] === 'string' && allowed.has(entry[1])
+    ) : []);
+  } catch {
+    return new Map();
+  }
+}
+
+function saveServerFolderColors(accountId, colors) {
+  const key = serverFolderColorsStorageKey(accountId);
+  if (colors.size) localStorage.setItem(key, JSON.stringify([...colors]));
+  else localStorage.removeItem(key);
+}
+
+function changeServerFolderColor(folder, color) {
+  if (!selectedAccountId || !folderColorChoices.some(([choice]) => choice === color)) return;
+  const colors = serverFolderColors();
+  if (color) colors.set(folder.path, color);
+  else colors.delete(folder.path);
+  saveServerFolderColors(selectedAccountId, colors);
+  renderFolders();
+  statusLine.textContent = color
+    ? `Couleur du dossier « ${folder.name || folder.path} » modifiée uniquement dans Monmail.`
+    : `Couleur du dossier « ${folder.name || folder.path} » réinitialisée.`;
+}
+
+function updateServerFolderColorPaths(accountId, oldPath, newPath, delimiter) {
+  const colors = serverFolderColors(accountId);
+  const prefix = `${oldPath}${delimiter}`;
+  for (const [path, color] of [...colors]) {
+    if (path !== oldPath && !path.startsWith(prefix)) continue;
+    colors.delete(path);
+    if (newPath !== null) colors.set(`${newPath}${path.slice(oldPath.length)}`, color);
+  }
+  saveServerFolderColors(accountId, colors);
 }
 
 function favoritePaths() {
@@ -2283,11 +2683,17 @@ async function moveDraggedMessagesToServer(messageIds, folder) {
   const uniqueIds = [...new Set(messageIds)];
   const selected = uniqueIds.map((id) => messages.find((message) => message.id === id)).filter(Boolean);
   if (!selected.length) throw new Error('Aucun message à déplacer.');
-  if (selected.some((message) => message.accountId === '__local__')) {
-    throw new Error('Une copie locale ne peut pas être déplacée vers le serveur.');
-  }
   if (selected.some((message) => message.accountId !== selectedAccountId)) {
-    throw new Error('Les messages doivent appartenir au compte actuellement ouvert.');
+    const movable = selected.filter(message => message.accountId !== selectedAccountId || message.folder !== folder.path);
+    if (!movable.length) return;
+    const result = await window.gestionMail.transferMessages(movable.map(message => message.id), { accountId: selectedAccountId, folder: folder.path }, true);
+    if (result.canceled) return;
+    selectedMessageIds.clear();
+    const summary = `${result.transferred} message(s) déplacé(s)${result.copiedOnly ? ' — source conservée pour ' + result.copiedOnly + ' message(s)' : ''}${result.error ? ' — ' + result.error : ''}.`;
+    try { await refreshCurrentMessageList(); await loadLocalFolders(); resetMessageContent(); }
+    catch (error) { statusLine.textContent = `${summary} Actualisation : ${readableError(error)}`; return; }
+    statusLine.textContent = summary;
+    return;
   }
   const movable = selected.filter((message) => message.folder !== folder.path);
   if (!movable.length) {
@@ -2356,7 +2762,11 @@ function serverFolderDelimiter(folder = null) {
 }
 
 async function reloadServerFolders() {
-  folders = await window.gestionMail.listFolders(selectedAccountId);
+  const accountId = selectedAccountId;
+  const remoteFolders = await window.gestionMail.listFolders(accountId);
+  seedReferenceFolderColors(accountId, remoteFolders);
+  if (selectedAccountId !== accountId) return;
+  folders = remoteFolders;
   renderFolders();
   renderBulkTargets();
 }
@@ -2390,7 +2800,10 @@ async function renameServerFolder(folder) {
   const parentPath = separatorIndex >= 0 ? folder.path.slice(0, separatorIndex + delimiter.length) : '';
   const newPath = `${parentPath}${cleanName}`;
   statusLine.textContent = `Renommage de « ${folder.path} » sur le serveur…`;
-  await window.gestionMail.renameRemoteFolder(selectedAccountId, folder.path, newPath, delimiter);
+  const accountId = selectedAccountId;
+  await window.gestionMail.renameRemoteFolder(accountId, folder.path, newPath, delimiter);
+  updateServerFolderColorPaths(accountId, folder.path, newPath, delimiter);
+  if (selectedAccountId !== accountId) return;
   await applyServerFolderPathChange(folder, newPath, delimiter);
   statusLine.textContent = `Dossier serveur renommé en « ${cleanName} ».`;
 }
@@ -2430,7 +2843,10 @@ async function moveServerFolderByDrop(sourceData, targetFolder = null) {
   if (newPath === sourceFolder.path) return;
   const destinationLabel = targetFolder ? `« ${targetFolder.name || targetFolder.path} »` : 'la racine';
   statusLine.textContent = `Déplacement de « ${sourceFolder.name || sourceFolder.path} » dans ${destinationLabel}…`;
-  await window.gestionMail.renameRemoteFolder(selectedAccountId, sourceFolder.path, newPath, delimiter);
+  const accountId = selectedAccountId;
+  await window.gestionMail.renameRemoteFolder(accountId, sourceFolder.path, newPath, delimiter);
+  updateServerFolderColorPaths(accountId, sourceFolder.path, newPath, delimiter);
+  if (selectedAccountId !== accountId) return;
   await applyServerFolderPathChange(sourceFolder, newPath, delimiter);
   statusLine.textContent = `Dossier déplacé dans ${destinationLabel} sur le serveur.`;
 }
@@ -2441,7 +2857,10 @@ async function deleteServerFolder(folder) {
   if (!window.confirm(`Supprimer « ${folder.name || folder.path} » de la boîte mail d’origine ?\n\nSes messages et ses éventuels sous-dossiers seront supprimés du serveur. Cette action peut être définitive.`)) return;
   const delimiter = serverFolderDelimiter(folder);
   statusLine.textContent = `Suppression de « ${folder.path} » sur le serveur…`;
-  await window.gestionMail.deleteRemoteFolder(selectedAccountId, folder.path, delimiter);
+  const accountId = selectedAccountId;
+  await window.gestionMail.deleteRemoteFolder(accountId, folder.path, delimiter);
+  updateServerFolderColorPaths(accountId, folder.path, null, delimiter);
+  if (selectedAccountId !== accountId) return;
   const prefix = `${folder.path}${delimiter}`;
   const favorites = favoritePaths().filter((path) => path !== folder.path && !path.startsWith(prefix));
   localStorage.setItem(favoriteStorageKey(), JSON.stringify(favorites));
@@ -2459,6 +2878,8 @@ function showServerFolderContextMenu(event, folder) {
   const isFavorite = favoritePaths().includes(folder.path);
   const protectedFolder = folder.path.toUpperCase() === 'INBOX' || Boolean(folder.specialUse);
   const imapEnabled = activeAccountUsesImap();
+  const currentColor = serverFolderColors().get(folder.path) || '';
+  const preset = currentSettings.folderColorPreset;
   showContextMenu(event, [
     { label: 'Ouvrir le dossier', action: () => selectFolder(folder.path) },
     {
@@ -2469,6 +2890,22 @@ function showServerFolderContextMenu(event, folder) {
       }
     },
     { label: isFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris', action: () => toggleFavorite(folder.path) },
+    { separator: true },
+    { label: 'Couleur du dossier', disabled: true },
+    ...folderColorChoices.map(([color, label, marker]) => ({
+      label: `${currentColor === color ? '✓ ' : ''}${marker} ${label}`,
+      action: () => changeServerFolderColor(folder, color)
+    })),
+    {
+      label: 'Appliquer les couleurs de la capture',
+      hidden: !preset || localStorage.getItem(folderColorPresetKey()) === preset.id ||
+        !folders.some((candidate) => preset.requiredRoots.some((root) => normalizeFolderPresetPart(root) === referenceFolderParts(candidate, serverFolderDelimiter())[0])),
+      action: () => {
+        const added = seedReferenceFolderColors(selectedAccountId, folders, { manual: true });
+        renderFolders();
+        statusLine.textContent = `${added} dossier(s) coloré(s) selon la capture.`;
+      }
+    },
     { separator: true },
     { label: 'Créer un sous-dossier…', disabled: !imapEnabled, action: () => createServerFolder(folder) },
     { label: 'Créer un dossier à la racine…', disabled: !imapEnabled, action: () => createServerFolder() },
@@ -2518,7 +2955,7 @@ folderList.addEventListener('drop', async (event) => {
   }
 });
 
-function renderFavorites() {
+function renderFavorites(colors = serverFolderColors()) {
   favoriteList.replaceChildren();
   const selected = favoritePaths()
     .map((path) => folders.find((folder) => folder.path === path && folder.selectable !== false))
@@ -2533,7 +2970,8 @@ function renderFavorites() {
   for (const folder of selected) {
     const item = document.createElement('button');
     item.type = 'button';
-    item.className = `nav-item${!viewingLocal && folder.path === selectedFolder ? ' active' : ''}`;
+    item.className = `nav-item server-folder${!viewingLocal && folder.path === selectedFolder ? ' active' : ''}`;
+    item.dataset.color = colors.get(folder.path) || 'default';
     item.textContent = `★ ${folder.name || folder.path}`;
     item.title = folder.path;
     item.addEventListener('click', () => selectFolder(folder.path));
@@ -2589,7 +3027,7 @@ function folderTree() {
   return roots;
 }
 
-function appendFolderNodes(container, nodes, depth = 0) {
+function appendFolderNodes(container, nodes, depth = 0, colors = serverFolderColors()) {
   const favorites = new Set(favoritePaths());
   for (const node of nodes) {
     const row = document.createElement('div');
@@ -2607,7 +3045,8 @@ function appendFolderNodes(container, nodes, depth = 0) {
     });
     const item = document.createElement('button');
     item.type = 'button';
-    item.className = `nav-item${!viewingLocal && node.path === selectedFolder ? ' active' : ''}`;
+    item.className = `nav-item server-folder${!viewingLocal && node.path === selectedFolder ? ' active' : ''}`;
+    item.dataset.color = colors.get(node.path) || 'default';
     item.textContent = node.name || node.path;
     item.title = node.path;
     item.disabled = node.selectable === false;
@@ -2629,7 +3068,7 @@ function appendFolderNodes(container, nodes, depth = 0) {
     if (node.children.length) {
       const children = document.createElement('div');
       children.className = `folder-children${collapsedFolders.has(node.path) ? ' collapsed' : ''}`;
-      appendFolderNodes(children, node.children, depth + 1);
+      appendFolderNodes(children, node.children, depth + 1, colors);
       container.append(children);
     }
   }
@@ -2637,14 +3076,16 @@ function appendFolderNodes(container, nodes, depth = 0) {
 
 function renderFolders() {
   folderList.replaceChildren();
-  appendFolderNodes(folderList, folderTree());
-  renderFavorites();
+  const colors = serverFolderColors();
+  appendFolderNodes(folderList, folderTree(), 0, colors);
+  renderFavorites(colors);
   const trashFolder = toolbarFolder('trash');
   trashFolderButton.disabled = !selectedAccountId || !trashFolder;
   trashFolderButton.title = trashFolder ? `Ouvrir ${trashFolder.name || 'la corbeille'}` : 'Aucun dossier Corbeille détecté';
   trashFolderButton.setAttribute('aria-label', trashFolderButton.title);
   renderMailToolbarShortcuts();
   updateFolderActions();
+  applySteelPaneHeight(steelPaneHeights.favorites);
 }
 
 function toolbarFolder(kind) {
@@ -2742,7 +3183,7 @@ function renderMailToolbarShortcuts() {
     button.type = 'button';
     button.className = `mail-toolbar-shortcut${folder && !viewingLocal && folder.path === selectedFolder ? ' active' : ''}`;
     button.dataset.shortcut = key;
-    button.textContent = `${definition.icon} ${folder?.name || definition.label}`;
+    button.textContent = `${definition.icon} ${columnLayout === 'steel' && key === 'compose' ? 'Nouveau' : folder?.name || definition.label}`;
     button.title = definition.label;
     button.disabled = !selectedAccountId || (Boolean(definition.folder) && !folder) || (key === 'sync' && (viewingLocal || syncInProgress));
     button.addEventListener('click', async () => {
@@ -2754,6 +3195,47 @@ function renderMailToolbarShortcuts() {
       }
     });
     mailToolbarShortcuts.append(button);
+  }
+  if (columnLayout === 'steel') renderSteelMailCommands();
+}
+
+function renderSteelMailCommands() {
+  const commands = [
+    { key: 'delete', label: '⌫ Supprimer' },
+    { key: 'reply', label: '↩ Répondre', title: 'Répondre' },
+    { key: 'reply-all', label: '↩ Rép. à tous', title: 'Répondre à tous' },
+    { key: 'forward', label: '→ Transférer', title: 'Transférer' }
+  ];
+  for (const command of commands) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'steel-mail-command';
+    button.dataset.steelCommand = command.key;
+    if (command.title) button.dataset.messageAction = command.title;
+    button.textContent = command.label;
+    button.title = command.title || 'Supprimer la sélection ou le message ouvert';
+    button.addEventListener('click', () => {
+      if (command.key === 'delete') {
+        const ids = selectedMessageIds.size ? [...selectedMessageIds] : openedMessageId ? [openedMessageId] : [];
+        if (ids.length) moveMessagesToTrash(ids).catch((error) => { statusLine.textContent = readableError(error); });
+      } else {
+        messageContent.querySelector(`.message-actions button[title="${command.title}"]`)?.click();
+      }
+    });
+    mailToolbarShortcuts.append(button);
+  }
+  updateSteelMailCommands();
+}
+
+function updateSteelMailCommands() {
+  for (const button of mailToolbarShortcuts.querySelectorAll('.steel-mail-command')) {
+    if (button.dataset.steelCommand === 'delete') {
+      button.disabled = trashInProgress || fullFolderLoading || (!selectedMessageIds.size && !openedMessageId);
+    } else {
+      const target = messageContent.querySelector(`.message-actions button[title="${button.dataset.messageAction}"]`);
+      const anotherMessageSelected = selectedMessageIds.size > 0 && !selectedMessageIds.has(openedMessageId);
+      button.disabled = selectedMessageIds.size > 1 || anotherMessageSelected || !openedMessageId || !target || target.disabled;
+    }
   }
 }
 
@@ -2778,10 +3260,11 @@ function localFolderTree() {
   return roots;
 }
 
-const localFolderColorChoices = [
+const folderColorChoices = [
   ['', 'Par défaut', '⚪'], ['blue', 'Bleu', '🔵'], ['green', 'Vert', '🟢'],
   ['yellow', 'Jaune', '🟡'], ['orange', 'Orange', '🟠'], ['red', 'Rouge', '🔴'],
-  ['purple', 'Violet', '🟣'], ['gray', 'Gris', '⚫']
+  ['purple', 'Violet', '🟣'], ['gray', 'Gris', '⚫'], ['cyan', 'Turquoise', '🩵'], ['pink', 'Rose', '🩷'],
+  ['navy', 'Bleu foncé', '🔷'], ['darkgreen', 'Vert foncé', '🟩']
 ];
 
 async function changeLocalFolderColor(folder, color) {
@@ -2872,7 +3355,7 @@ function appendLocalFolderNodes(container, nodes, depth = 0) {
       })),
       { separator: true },
       { label: 'Couleur du dossier', disabled: true },
-      ...localFolderColorChoices.map(([color, label, marker]) => ({
+      ...folderColorChoices.map(([color, label, marker]) => ({
         label: `${folder.color === color ? '✓ ' : ''}${marker} ${label}`,
         action: () => changeLocalFolderColor(folder, color)
       })),
@@ -3049,6 +3532,7 @@ function updateFolderActions() {
   const emptyButton = document.querySelector('#empty-trash');
   emptyButton.hidden = !active || viewingLocal || !activeAccountUsesImap() || toolbarFolder('trash')?.path !== selectedFolder;
   emptyButton.disabled = busy;
+  updateSteelMailCommands();
 }
 
 async function selectAllFolderMessages() {
@@ -3202,6 +3686,7 @@ function updateBulkActions() {
   bulkActions.hidden = count === 0;
   bulkCount.textContent = `${count} sélectionné${count > 1 ? 's' : ''}`;
   renderBulkTargets();
+  updateSteelMailCommands();
 }
 
 function clearMessageSelection() {
@@ -3218,10 +3703,12 @@ async function refreshCurrentMessageList() {
 
 function renderMessages(filter = '') {
   updateFolderActions();
+  applySteelPaneHeight(steelPaneHeights.messages);
   const query = filter.trim().toLocaleLowerCase('fr');
   let visible = query
     ? messages.filter((message) => `${message.sender} ${message.subject} ${message.preview}`.toLocaleLowerCase('fr').includes(query))
     : messages;
+  document.querySelector('#steel-message-count').textContent = `${visible.length} mail${visible.length > 1 ? 's' : ''}`;
   if (currentSettings.groupConversations !== false) {
     const conversations = new Map();
     for (const message of visible) {
@@ -3269,7 +3756,7 @@ function renderMessages(filter = '') {
       const draggedIds = selectedMessageIds.has(message.id)
         ? [...selectedMessageIds]
         : [message.id];
-      event.dataTransfer.effectAllowed = viewingLocal ? 'copy' : 'copyMove';
+      event.dataTransfer.effectAllowed = viewingLocal && !activeAccountUsesImap() ? 'copy' : 'copyMove';
       event.dataTransfer.setData('application/x-gestionmail-message', message.id);
       event.dataTransfer.setData('application/x-monmail-message-ids', JSON.stringify(draggedIds));
       event.dataTransfer.setData('text/plain', message.subject || '(Sans objet)');
@@ -3293,7 +3780,10 @@ function renderMessages(filter = '') {
     const preview = document.createElement('div');
     preview.className = 'message-preview';
     preview.textContent = message.preview || '';
-    row.append(meta, subject, preview);
+    const messageLine = document.createElement('div');
+    messageLine.className = 'message-line';
+    messageLine.append(subject, preview);
+    row.append(meta, messageLine);
     row.addEventListener('click', () => openMessage(message.id, row));
     row.addEventListener('dblclick', async () => {
       try {
@@ -3327,6 +3817,7 @@ function renderMessages(filter = '') {
 
 function resetMessageContent(text = 'Sélectionnez un message pour le lire.') {
   openedMessageId = null;
+  updateSteelMailCommands();
   messageContent.replaceChildren();
   const placeholder = document.createElement('div');
   placeholder.className = 'message-placeholder';
@@ -3470,6 +3961,7 @@ async function selectAccount(accountId) {
   setTimeout(async () => {
     try {
       const remoteFolders = await window.gestionMail.listFolders(accountId);
+      seedReferenceFolderColors(accountId, remoteFolders);
       localStorage.setItem(folderCacheStorageKey(accountId), JSON.stringify(remoteFolders));
       if (selectedAccountId !== accountId || viewingLocal) return;
       folders = remoteFolders;
@@ -3492,7 +3984,150 @@ function configureAutoSync() {
   }
 }
 
-async function openSettingsDialog() {
+let activeSettingsTab = 'accounts';
+const transferDialog = document.querySelector('#transfer-dialog');
+const transferStatus = document.querySelector('#transfer-status');
+const transferSides = [...transferDialog.querySelectorAll('.transfer-side')].map(element => ({
+  element, account: element.querySelector('.transfer-account'), folder: element.querySelector('.transfer-folder'),
+  list: element.querySelector('.transfer-list'), selected: new Set(), messages: [], generation: 0
+}));
+let transferBusy = false;
+window.gestionMail.onTransferProgress(({ transferred, total }) => {
+  const text = `Transfert : ${transferred} / ${total} messages`;
+  if (transferDialog.open) transferStatus.textContent = text;
+  else statusLine.textContent = text;
+});
+function transferDestination(side) {
+  return { accountId: side.account.value.startsWith('local:') ? '__local__' : side.account.value, folder: side.folder.value };
+}
+async function loadTransferMessages(side, sync = false) {
+  const generation = ++side.generation;
+  const destination = transferDestination(side);
+  side.selected.clear();
+  side.messages = [];
+  side.list.replaceChildren();
+  if (!destination.folder) return;
+  if (sync && destination.accountId !== '__local__') await window.gestionMail.syncMessages(destination.accountId, destination.folder);
+  const loaded = await window.gestionMail.listMessages(destination.accountId, destination.folder, true);
+  if (generation !== side.generation) return;
+  side.messages = loaded;
+  for (const message of loaded) {
+    const row = document.createElement('label');
+    row.className = 'transfer-row';
+    row.draggable = true;
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.addEventListener('change', () => checkbox.checked ? side.selected.add(message.id) : side.selected.delete(message.id));
+    const subject = document.createElement('span');
+    subject.textContent = message.subject || '(Sans objet)';
+    subject.title = `${message.sender || ''} — ${subject.textContent}`;
+    const sender = document.createElement('small');
+    sender.textContent = message.sender || '';
+    row.append(checkbox, subject, sender);
+    row.addEventListener('dblclick', () => window.gestionMail.openMessageWindow(message.id));
+    row.addEventListener('dragstart', event => {
+      event.dataTransfer.effectAllowed = 'copyMove';
+      event.dataTransfer.setData('application/x-monmail-transfer', JSON.stringify({
+        source: transferSides.indexOf(side), ids: side.selected.has(message.id) ? [...side.selected] : [message.id]
+      }));
+    });
+    side.list.append(row);
+  }
+}
+async function loadTransferFolders(side, preferred = '') {
+  const generation = ++side.generation;
+  const accountId = side.account.value;
+  side.folder.replaceChildren();
+  side.list.replaceChildren();
+  let items;
+  if (accountId.startsWith('local:')) {
+    items = (await window.gestionMail.listLocalFolders(accountId.slice(6))).map(folder => ({ path: `local:${folder.id}`, name: folder.name }));
+  } else items = (await window.gestionMail.listFolders(accountId)).filter(folder => folder.selectable !== false);
+  if (generation !== side.generation) return;
+  for (const folder of items) side.folder.add(new Option(folder.path.startsWith('local:') ? folder.name : folder.path, folder.path));
+  if (items.some(folder => folder.path === preferred)) side.folder.value = preferred;
+  await loadTransferMessages(side);
+}
+async function runTransfer(source, target, ids, move) {
+  if (transferBusy || !ids.length || !target.folder.value) return;
+  transferBusy = true;
+  for (const control of transferDialog.querySelectorAll('button, select')) control.disabled = true;
+  transferStatus.textContent = 'Transfert en cours…';
+  try {
+    const result = await window.gestionMail.transferMessages(ids, transferDestination(target), move);
+    if (result.canceled) { transferStatus.textContent = 'Transfert annulé.'; return; }
+    const summary = `${result.transferred} message(s) transféré(s)${result.copiedOnly ? ' — ' + result.copiedOnly + ' copié(s), source conservée' : ''}${result.error ? ' — ' + result.error : ''}.`;
+    try { await Promise.all([loadTransferMessages(source), loadTransferMessages(target, true)]); await refreshCurrentMessageList(); }
+    catch (error) { transferStatus.textContent = `${summary} Actualisation : ${readableError(error)}`; return; }
+    transferStatus.textContent = summary;
+  } catch (error) { transferStatus.textContent = readableError(error); }
+  finally {
+    transferBusy = false;
+    for (const control of transferDialog.querySelectorAll('button, select')) control.disabled = false;
+  }
+}
+for (const [index, side] of transferSides.entries()) {
+  const other = transferSides[1 - index];
+  const report = error => { transferStatus.textContent = readableError(error); };
+  side.account.addEventListener('change', () => loadTransferFolders(side).catch(report));
+  side.folder.addEventListener('change', () => loadTransferMessages(side).catch(report));
+  side.element.querySelector('.transfer-refresh').addEventListener('click', () => loadTransferMessages(side, true).catch(report));
+  side.element.querySelector('.transfer-all').addEventListener('click', () => {
+    side.selected = new Set(side.messages.map(message => message.id));
+    for (const input of side.list.querySelectorAll('input')) input.checked = true;
+  });
+  side.element.querySelector('.transfer-copy').addEventListener('click', () => runTransfer(side, other, [...side.selected], false));
+  side.element.querySelector('.transfer-move').addEventListener('click', () => runTransfer(side, other, [...side.selected], true));
+  side.list.addEventListener('dragover', event => {
+    if (!Array.from(event.dataTransfer.types).includes('application/x-monmail-transfer')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = event.shiftKey ? 'move' : 'copy';
+    side.list.classList.add('drag-over');
+  });
+  side.list.addEventListener('dragleave', () => side.list.classList.remove('drag-over'));
+  side.list.addEventListener('drop', event => {
+    event.preventDefault();
+    side.list.classList.remove('drag-over');
+    try {
+      const { source, ids } = JSON.parse(event.dataTransfer.getData('application/x-monmail-transfer'));
+      if (source !== index && transferSides[source]) runTransfer(transferSides[source], side, ids, event.shiftKey);
+    } catch (error) { report(error); }
+  });
+}
+document.querySelector('#open-transfer').addEventListener('click', async () => {
+  if (!accounts.length) return;
+  for (const side of transferSides) {
+    side.account.replaceChildren();
+    for (const account of accounts) {
+      side.account.add(new Option(account.name || account.email, account.id));
+      side.account.add(new Option(`Local — ${account.name || account.email}`, `local:${account.id}`));
+    }
+  }
+  transferSides[0].account.value = viewingLocal ? `local:${selectedAccountId}` : selectedAccountId;
+  transferSides[1].account.value = accounts.find(account => account.id !== selectedAccountId)?.id || selectedAccountId;
+  transferStatus.textContent = '';
+  transferDialog.showModal();
+  try { await Promise.all([loadTransferFolders(transferSides[0], selectedFolder), loadTransferFolders(transferSides[1], 'INBOX')]); }
+  catch (error) { transferStatus.textContent = readableError(error); }
+});
+document.querySelector('#close-transfer').addEventListener('click', () => transferDialog.close());
+transferDialog.addEventListener('cancel', event => { if (transferBusy) event.preventDefault(); });
+
+function activateSettingsTab(name, focus = false) {
+  const tabs = [...settingsForm.querySelectorAll('[data-settings-tab]')];
+  const selected = tabs.find((tab) => tab.dataset.settingsTab === name) || tabs[0];
+  activeSettingsTab = selected.dataset.settingsTab;
+  for (const tab of tabs) {
+    const active = tab === selected;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+  settingsForm.querySelector('.settings-fields').scrollTop = 0;
+  if (focus) selected.focus();
+}
+
+async function openSettingsDialog(tab = activeSettingsTab) {
   try {
     const [settings, appVersion, adminState] = await Promise.all([
       window.gestionMail.getSettings(),
@@ -3506,6 +4141,7 @@ async function openSettingsDialog() {
     settingsForm.elements.autoSyncMinutes.value = String(currentSettings.autoSyncMinutes);
     settingsForm.elements.fontSize.value = String(currentSettings.fontSize);
     settingsForm.elements.interfaceSkin.value = currentSettings.interfaceSkin || 'classic';
+    settingsForm.elements.interfaceLayout.value = currentSettings.interfaceLayout || 'standard';
     settingsForm.elements.interfaceColor.value = currentSettings.interfaceColor || '#6ee7d2';
     settingsForm.elements.cornerRadius.value = String(currentSettings.cornerRadius ?? 9);
     settingsForm.elements.backgroundDim.value = String(currentSettings.backgroundDim ?? 20);
@@ -3518,6 +4154,10 @@ async function openSettingsDialog() {
     settingsForm.elements.notificationsEnabled.checked = Boolean(currentSettings.notificationsEnabled);
     settingsForm.elements.minimizeToTray.checked = Boolean(currentSettings.minimizeToTray);
     settingsForm.elements.groupConversations.checked = currentSettings.groupConversations !== false;
+    settingsForm.elements.grammarEndpoint.value = currentSettings.grammarEndpoint || '';
+    settingsForm.elements.translationEndpoint.value = currentSettings.translationEndpoint || '';
+    document.querySelector('#translation-api-key').value = '';
+    document.querySelector('#remove-translation-key').checked = false;
     const configuredShortcuts = new Set(Array.isArray(currentSettings.toolbarShortcuts) ? currentSettings.toolbarShortcuts : ['inbox', 'compose', 'sent']);
     for (const input of settingsForm.querySelectorAll('input[name="toolbarShortcuts"]')) input.checked = configuredShortcuts.has(input.value);
     settingsForm.elements.autoUpdateEnabled.checked = currentSettings.autoUpdateEnabled !== false;
@@ -3526,6 +4166,7 @@ async function openSettingsDialog() {
       ? 'Mesure du démarrage en cours…'
       : `Démarrage de la fenêtre : ${metrics.windowReadyMs} ms — dernière analyse locale : ${metrics.localScanMs ?? 'en attente'} ms (${metrics.localScanFiles || 0} nouveau(x) fichier(s)).`;
     settingsError.textContent = '';
+    activateSettingsTab(typeof tab === 'string' ? tab : activeSettingsTab);
     settingsDialog.showModal();
   } catch (error) {
     statusLine.textContent = `Impossible d’ouvrir les paramètres : ${readableError(error)}`;
@@ -3882,6 +4523,9 @@ async function openMessage(messageId, row) {
       body.textContent = message.textBody || 'Ce message ne contient pas de contenu affichable.';
     }
     messageContent.append(title, actions, headers, body);
+    actions.append(translationButton(message.textBody || body.innerText));
+    actions.append(calendarMessageButton(message));
+    updateSteelMailCommands();
     const remoteImages = body.querySelectorAll('img[data-remote-src]');
     if (remoteImages.length) {
       const showRemoteImages = document.createElement('button');
@@ -3936,6 +4580,17 @@ async function openMessage(messageId, row) {
           { label: 'Enregistrer dans Téléchargements', action: () => save.click() }
         ]));
         item.append(button, save);
+        if (/\.pdf$/i.test(attachment.filename) || attachment.contentType === 'application/pdf') {
+          const preview = document.createElement('button');
+          preview.type = 'button';
+          preview.className = 'attachment-button';
+          preview.textContent = 'Aperçu PDF';
+          preview.addEventListener('click', async () => {
+            try { await window.gestionMail.previewPdf(message.id, attachment.attachmentIndex); }
+            catch (error) { statusLine.textContent = readableError(error); }
+          });
+          item.append(preview);
+        }
         attachments.append(item);
       }
       headers.after(attachments);
@@ -4052,6 +4707,8 @@ deleteAccountButton.addEventListener('click', async () => {
   try {
     await window.gestionMail.deleteAccount(accountId);
     localStorage.removeItem(lastFolderStorageKey(accountId));
+    localStorage.removeItem(serverFolderColorsStorageKey(accountId));
+    localStorage.removeItem(folderColorPresetKey(accountId));
     if (selectedAccountId === accountId) {
       selectedAccountId = null;
       localStorage.removeItem(lastAccountStorageKey);
@@ -4582,21 +5239,49 @@ recipientPickerForm.addEventListener('submit', (event) => {
   recipientEditors[recipientTarget].focus();
 });
 document.querySelector('#close-settings').addEventListener('click', () => settingsDialog.close());
+document.querySelector('#calendar-button').addEventListener('click', () => openGoogleCalendar().catch(error => { statusLine.textContent = readableError(error); }));
+document.querySelector('#google-settings').addEventListener('click', () => openGoogleConnection().catch(error => { settingsError.textContent = readableError(error); }));
+document.querySelector('#google-sync-contacts').addEventListener('click', () => openGoogleContactSync(loadContacts).catch(error => { contactError.textContent = readableError(error); }));
 document.querySelector('#cancel-settings').addEventListener('click', () => settingsDialog.close());
-settingsForm.elements.interfaceColor.addEventListener('input', (event) => applyInterfaceColor(event.target.value));
-[...settingsForm.elements.interfaceSkin].forEach((input) => input.addEventListener('change', (event) => {
-  applyInterfaceSkin(event.target.value);
+const settingsTabs = settingsForm.querySelector('.settings-tabs');
+settingsTabs.addEventListener('click', (event) => {
+  const tab = event.target.closest('[data-settings-tab]');
+  if (tab) activateSettingsTab(tab.dataset.settingsTab);
+});
+settingsTabs.addEventListener('keydown', (event) => {
+  const tabs = [...settingsTabs.querySelectorAll('[data-settings-tab]')];
+  const index = tabs.indexOf(event.target);
+  if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+    : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+  activateSettingsTab(tabs[next].dataset.settingsTab, true);
+});
+
+function previewSettingsAppearance() {
+  applyInterfaceFontSize(settingsForm.elements.fontSize.value);
+  applyInterfaceAppearance({
+    ...currentSettings,
+    interfaceSkin: settingsForm.elements.interfaceSkin.value,
+    interfaceLayout: settingsForm.elements.interfaceLayout.value,
+    cornerRadius: settingsForm.elements.cornerRadius.value,
+    backgroundDim: settingsForm.elements.backgroundDim.value,
+    backgroundImageUrl: pendingBackgroundImageUrl
+  });
   applyInterfaceColor(settingsForm.elements.interfaceColor.value);
-}));
+}
+settingsForm.elements.interfaceColor.addEventListener('input', (event) => applyInterfaceColor(event.target.value));
+settingsForm.elements.fontSize.addEventListener('change', previewSettingsAppearance);
+for (const input of settingsForm.querySelectorAll('input[name="interfaceSkin"], input[name="interfaceLayout"]')) {
+  input.addEventListener('change', previewSettingsAppearance);
+}
 settingsForm.elements.cornerRadius.addEventListener('input', (event) => {
   document.querySelector('#corner-radius-value').value = `${event.target.value} px`;
-  applyInterfaceAppearance({ ...currentSettings, interfaceSkin: settingsForm.elements.interfaceSkin.value, cornerRadius: event.target.value, backgroundDim: settingsForm.elements.backgroundDim.value, backgroundImageUrl: pendingBackgroundImageUrl });
-  applyInterfaceColor(settingsForm.elements.interfaceColor.value);
+  previewSettingsAppearance();
 });
 settingsForm.elements.backgroundDim.addEventListener('input', (event) => {
   document.querySelector('#background-dim-value').value = `${event.target.value} %`;
-  applyInterfaceAppearance({ ...currentSettings, interfaceSkin: settingsForm.elements.interfaceSkin.value, cornerRadius: settingsForm.elements.cornerRadius.value, backgroundDim: event.target.value, backgroundImageUrl: pendingBackgroundImageUrl });
-  applyInterfaceColor(settingsForm.elements.interfaceColor.value);
+  previewSettingsAppearance();
 });
 document.querySelector('#choose-background-image').addEventListener('click', async () => {
   try {
@@ -4606,8 +5291,7 @@ document.querySelector('#choose-background-image').addEventListener('click', asy
     pendingBackgroundImageUrl = selected.url;
     document.querySelector('#background-image-name').textContent = selected.filename;
     document.querySelector('#remove-background-image').disabled = false;
-    applyInterfaceAppearance({ ...currentSettings, interfaceSkin: settingsForm.elements.interfaceSkin.value, cornerRadius: settingsForm.elements.cornerRadius.value, backgroundDim: settingsForm.elements.backgroundDim.value, backgroundImageUrl: pendingBackgroundImageUrl });
-    applyInterfaceColor(settingsForm.elements.interfaceColor.value);
+    previewSettingsAppearance();
   } catch (error) {
     settingsError.textContent = readableError(error);
   }
@@ -4617,10 +5301,10 @@ document.querySelector('#remove-background-image').addEventListener('click', () 
   pendingBackgroundImageUrl = '';
   document.querySelector('#background-image-name').textContent = 'Aucune image personnelle';
   document.querySelector('#remove-background-image').disabled = true;
-  applyInterfaceAppearance({ ...currentSettings, interfaceSkin: settingsForm.elements.interfaceSkin.value, cornerRadius: settingsForm.elements.cornerRadius.value, backgroundDim: settingsForm.elements.backgroundDim.value, backgroundImageUrl: '' });
-  applyInterfaceColor(settingsForm.elements.interfaceColor.value);
+  previewSettingsAppearance();
 });
 settingsDialog.addEventListener('close', () => {
+  applyInterfaceFontSize(currentSettings.fontSize);
   applyInterfaceAppearance(currentSettings);
   applyInterfaceColor(currentSettings.interfaceColor);
 });
@@ -4633,6 +5317,7 @@ settingsForm.addEventListener('submit', async (event) => {
       autoSyncMinutes: Number(settingsForm.elements.autoSyncMinutes.value),
       fontSize: Number(settingsForm.elements.fontSize.value),
       interfaceSkin: settingsForm.elements.interfaceSkin.value,
+      interfaceLayout: settingsForm.elements.interfaceLayout.value,
       interfaceColor: settingsForm.elements.interfaceColor.value,
       cornerRadius: Number(settingsForm.elements.cornerRadius.value),
       backgroundImage: pendingBackgroundImage,
@@ -4640,10 +5325,16 @@ settingsForm.addEventListener('submit', async (event) => {
       notificationsEnabled: settingsForm.elements.notificationsEnabled.checked,
       minimizeToTray: settingsForm.elements.minimizeToTray.checked,
       groupConversations: settingsForm.elements.groupConversations.checked,
+      grammarEndpoint: settingsForm.elements.grammarEndpoint.value,
+      translationEndpoint: settingsForm.elements.translationEndpoint.value,
       toolbarShortcuts: [...settingsForm.querySelectorAll('input[name="toolbarShortcuts"]:checked')].map((input) => input.value),
       autoUpdateEnabled: settingsForm.elements.autoUpdateEnabled.checked
     };
     const result = await window.gestionMail.saveSettings(values);
+    const translationKey = document.querySelector('#translation-api-key').value;
+    if (translationKey || document.querySelector('#remove-translation-key').checked) {
+      await window.gestionMail.saveTranslationKey(translationKey);
+    }
     currentSettings = result.settings;
     applyInterfaceFontSize(currentSettings.fontSize);
     applyInterfaceAppearance(currentSettings);
@@ -4798,8 +5489,9 @@ document.querySelector('#bulk-apply-target').addEventListener('click', async () 
       statusLine.textContent = `${selected.length} message${selected.length > 1 ? 's' : ''} copié${selected.length > 1 ? 's' : ''} localement.`;
       await loadLocalFolders();
     } else {
-      if (selected.some((message) => message.accountId === '__local__' || message.accountId !== selectedAccountId)) {
-        throw new Error('Le déplacement serveur nécessite des messages du compte actuellement ouvert.');
+      if (selected.some((message) => message.accountId !== selectedAccountId)) {
+        await moveDraggedMessagesToServer(selected.map(message => message.id), { path: targetValue, name: targetValue });
+        return;
       }
       for (const message of selected) await window.gestionMail.moveMessage(message.id, targetValue);
       statusLine.textContent = `${selected.length} message${selected.length > 1 ? 's' : ''} déplacé${selected.length > 1 ? 's' : ''}.`;

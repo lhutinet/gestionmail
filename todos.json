@@ -28,5 +28,75 @@
     "done": true,
     "createdAt": "2026-12-18T08:54:34.389Z",
     "updatedAt": "2026-12-18T10:23:21.261Z"
+  },
+  {
+    "id": "8b4231fc-aa56-4995-bd99-c4414dd0293e",
+    "title": "Correction orthographique et grammaticale",
+    "category": "Rédaction",
+    "description": "Améliorer la correction orthographique existante et ajouter la correction grammaticale en français lors de la rédaction des mails.",
+    "sourceIdeaId": "",
+    "done": true,
+    "createdAt": "2026-12-20T10:06:37.876Z",
+    "updatedAt": "2026-12-20T10:36:19.089Z"
+  },
+  {
+    "id": "296576f9-fd62-4109-a4ae-ef91c29c69d0",
+    "title": "Traduction des mails",
+    "category": "Messagerie",
+    "description": "Permettre de traduire les mails rédigés dans une langue étrangère directement depuis Monmail.",
+    "sourceIdeaId": "",
+    "done": true,
+    "createdAt": "2026-12-20T10:06:37.876Z",
+    "updatedAt": "2026-12-20T10:36:19.089Z"
+  },
+  {
+    "id": "573049d4-3ba7-4cfb-bbef-df0e578ef8e8",
+    "title": "Gestion de plusieurs signatures",
+    "category": "Rédaction",
+    "description": "Enregistrer plusieurs signatures par compte et choisir celle à insérer lors de la rédaction d’un mail.",
+    "sourceIdeaId": "",
+    "done": true,
+    "createdAt": "2026-12-20T10:07:18.856Z",
+    "updatedAt": "2026-12-20T10:36:19.089Z"
+  },
+  {
+    "id": "ba99278c-d99c-482a-a32a-f767f0ab9aff",
+    "title": "Prévisualisation des PDF",
+    "category": "Pièces jointes",
+    "description": "Permettre de consulter les pièces jointes PDF directement dans Monmail depuis les deux lecteurs de messages.",
+    "sourceIdeaId": "",
+    "done": true,
+    "createdAt": "2026-12-20T10:07:41.649Z",
+    "updatedAt": "2026-12-20T10:36:19.089Z"
+  },
+  {
+    "id": "3d73f2c8-3337-40db-ac4e-d71b2113e991",
+    "title": "Calendrier et rappels avec Google Agenda",
+    "category": "Calendrier",
+    "description": "Intégrer un calendrier et des rappels associés aux mails. Connecter Google Agenda via OAuth, consulter les événements et créer un rendez-vous ou un rappel depuis un mail dans le calendrier choisi.",
+    "sourceIdeaId": "",
+    "done": true,
+    "createdAt": "2026-12-20T10:08:09.848Z",
+    "updatedAt": "2026-12-20T10:36:19.089Z"
+  },
+  {
+    "id": "54b8b18e-c894-47dd-ad14-78190bc1eacf",
+    "title": "Synchronisation avec Google Contacts",
+    "category": "Contacts",
+    "description": "Synchroniser le carnet d’adresses Monmail avec Google Contacts, en conservant les contacts locaux et en gérant les doublons.",
+    "sourceIdeaId": "",
+    "done": true,
+    "createdAt": "2026-12-20T10:10:20.547Z",
+    "updatedAt": "2026-12-20T10:36:19.089Z"
+  },
+  {
+    "id": "65819ee2-b87c-4268-b169-396ec2345848",
+    "title": "Vue de deux comptes et transfert de mails",
+    "category": "Messagerie",
+    "description": "Ouvrir deux comptes ou dossiers côte à côte. Copier ou déplacer un ou plusieurs mails entre comptes et depuis les dossiers locaux vers un dossier IMAP par glisser-déposer. Conserver les pièces jointes, les dates et les en-têtes disponibles, et ne retirer la source qu’après confirmation de la copie par le serveur.",
+    "sourceIdeaId": "",
+    "done": true,
+    "createdAt": "2026-12-20T10:13:38.828Z",
+    "updatedAt": "2026-12-20T10:36:19.089Z"
   }
 ]

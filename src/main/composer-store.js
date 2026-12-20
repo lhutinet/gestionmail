@@ -25,16 +25,46 @@ function writeStore(value) {
 
 function getComposerData(accountId) {
   const store = readStore();
-  return { signature: String(store.signatures[String(accountId || '')] || ''), templates: store.templates };
+  const collection = signatureCollection(store, accountId);
+  return { signature: collection.items.find(item => item.id === collection.defaultId)?.html || '', signatures: collection.items, defaultSignatureId: collection.defaultId, templates: store.templates };
 }
 
-function saveSignature(accountId, html) {
+function signatureCollection(store, accountId) {
+  const saved = store.signatures[String(accountId || '')];
+  if (saved && Array.isArray(saved.items)) return saved;
+  return typeof saved === 'string' && saved
+    ? { defaultId: 'legacy', items: [{ id: 'legacy', name: 'Signature principale', html: saved }] }
+    : { defaultId: '', items: [] };
+}
+
+function saveSignature(accountId, value) {
   const id = String(accountId || '').trim();
   if (!id) throw new Error('Sélectionnez un compte.');
   const store = readStore();
-  store.signatures[id] = String(html || '').slice(0, 20000);
+  const collection = signatureCollection(store, id);
+  const candidate = typeof value === 'string' ? { id: collection.defaultId, name: 'Signature principale', html: value, isDefault: true } : value;
+  const name = String(candidate?.name || '').trim().slice(0, 120);
+  if (!name) throw new Error('Donnez un nom à la signature.');
+  const identity = String(candidate.id || randomUUID());
+  const item = { id: identity, name, html: String(candidate.html || '').slice(0, 20000) };
+  const index = collection.items.findIndex(signature => signature.id === identity);
+  if (index >= 0) collection.items[index] = item;
+  else collection.items.push(item);
+  if (candidate.isDefault) collection.defaultId = identity;
+  else if (candidate.isDefault === false && collection.defaultId === identity) collection.defaultId = '';
+  store.signatures[id] = collection;
   writeStore(store);
-  return { saved: true, signature: store.signatures[id] };
+  return { saved: true, ...getComposerData(id) };
+}
+
+function deleteSignature(accountId, signatureId) {
+  const store = readStore();
+  const collection = signatureCollection(store, accountId);
+  collection.items = collection.items.filter(item => item.id !== signatureId);
+  if (collection.defaultId === signatureId) collection.defaultId = '';
+  store.signatures[String(accountId)] = collection;
+  writeStore(store);
+  return getComposerData(accountId);
 }
 
 function saveTemplate(template) {
@@ -58,4 +88,4 @@ function deleteTemplate(templateId) {
   return { deleted: store.templates.length < before };
 }
 
-module.exports = { deleteTemplate, getComposerData, saveSignature, saveTemplate };
+module.exports = { deleteSignature, deleteTemplate, getComposerData, saveSignature, saveTemplate };

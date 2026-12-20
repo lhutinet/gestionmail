@@ -67,6 +67,15 @@ dialog input { width: 100%; padding: 10px 11px; border: 1px solid #b8c5d2; borde
 .context-menu button { width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; color: var(--skin-text); background: transparent; text-align: left; }
 .context-menu button:hover:not(:disabled) { color: var(--accent-ink); background: var(--accent-soft); }
 .context-menu-separator { height: 1px; margin: 5px 3px; background: var(--skin-border); }
+.language-dialog { width: min(660px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow: auto; padding: 18px; }
+.language-content { display: grid; gap: 8px; }
+.language-content select, .language-content button { padding: 8px; border: 1px solid var(--skin-border); color: var(--skin-text); background: var(--skin-surface); }
+.language-result { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.google-events { max-height: 230px; overflow: auto; }
+.google-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
+.google-month button[aria-current="date"] { border-color: var(--accent-strong); background: var(--accent-soft); color: var(--accent-ink); }
+.google-event { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid var(--skin-border); }
+.language-content form { padding: 0; gap: 8px; }
 
 /* Le skin choisi dans la fenêtre principale suit aussi les mails détachés. */
 :root {
@@ -85,7 +94,7 @@ dialog input { width: 100%; padding: 10px 11px; border: 1px solid #b8c5d2; borde
 :root[data-skin="forest"] { --skin-canvas: #edf4e8; --skin-surface: #f9fcf6; --skin-surface-soft: #e4efdd; --skin-text: #263a2b; --skin-text-muted: #607566; --skin-border: #bfd0b7; --skin-wallpaper: radial-gradient(ellipse at 18% 88%, #82b36666 0 14%, transparent 38%), linear-gradient(135deg, #dcebd2, #a8c79b 48%, #5e8a68); }
 body { color: var(--skin-text); background-color: var(--skin-canvas); background-image: linear-gradient(rgb(0 0 0 / var(--wallpaper-dim)), rgb(0 0 0 / var(--wallpaper-dim))), var(--custom-background-image), var(--skin-wallpaper); background-position: center; background-size: cover; }
 .standalone-message { color: var(--skin-text); background: var(--skin-canvas); }
-:root:is([data-skin="neon"], [data-skin="candy"], [data-skin="forest"]) .standalone-message,
+:root:not([data-layout="compact"]):is([data-skin="neon"], [data-skin="candy"], [data-skin="forest"]) .standalone-message,
 :root.has-wallpaper .standalone-message { margin: 10px; width: calc(100% - 20px); height: calc(100% - 20px); border-radius: calc(var(--ui-radius) + 8px); background: color-mix(in srgb, var(--skin-surface) 88%, transparent); backdrop-filter: blur(12px); box-shadow: 0 12px 36px #07111f44; }
 .standalone-message h1, .message-body { color: var(--skin-text); }
 .message-headers { color: var(--skin-text-muted); border-color: var(--skin-border); }
@@ -97,3 +106,25 @@ dialog { color: var(--skin-text); background: var(--skin-surface); }
 dialog input, .dialog-actions button { color: var(--skin-text); border-color: var(--skin-border); background: var(--skin-surface); }
 button, input, .address-chip, .remote-images-notice, .received-attachments, .attachment-button, .attachment-save-button { border-radius: var(--ui-radius); }
 dialog, .message-html { border-radius: calc(var(--ui-radius) + 4px); }
+
+:root[data-skin="steel"] {
+  --skin-canvas: #fff;
+  --skin-surface: #fff;
+  --skin-surface-soft: #eaf1f8;
+  --skin-text: #152431;
+  --skin-text-muted: #526371;
+  --skin-border: #b6c8d8;
+  --compact-reader-bar: #d3e4f2;
+  --compact-reader-line: #819cb1;
+  --compact-reader-frame: #aac5da;
+  --compact-reader-button: #cbdde9;
+}
+:root[data-layout="compact"] { font-family: Arial, "Segoe UI", sans-serif; }
+:root[data-layout="compact"] .standalone-message { padding: 14px 18px; border-top: 6px solid var(--compact-reader-frame, var(--skin-border)); }
+:root[data-layout="compact"] .standalone-message h1 { margin-bottom: 8px; font-size: 19px; }
+:root[data-layout="compact"] .standalone-contact-actions { padding: 4px 5px; gap: 4px; margin-bottom: 10px; background: var(--compact-reader-bar, var(--skin-surface-soft)); border-bottom: 1px solid var(--compact-reader-line, var(--skin-border)); }
+:root[data-layout="compact"] .standalone-contact-actions button { padding: 4px 7px; border: 1px solid var(--compact-reader-line, var(--skin-border)); border-radius: 2px; background: linear-gradient(var(--skin-surface), var(--compact-reader-button, var(--skin-surface-soft))); }
+:root[data-layout="compact"] .standalone-contact-actions .icon-action { width: 25px; min-width: 25px; height: 25px; font-size: 13px; }
+:root[data-layout="compact"] .message-headers { gap: 4px; padding-bottom: 10px; font-size: inherit; }
+:root[data-layout="compact"] .message-body { margin-top: 12px; }
+:root[data-layout="compact"] .message-html { border-radius: 2px; }

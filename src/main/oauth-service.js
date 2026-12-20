@@ -22,11 +22,14 @@ function providerConfiguration(values) {
   };
 }
 
-async function authorizeOAuth(values) {
+async function authorizeOAuth(values, purpose = 'mail') {
   const clientId = String(values.clientId || '').trim();
   if (!clientId) throw new Error('L’identifiant client OAuth2 est obligatoire.');
   const provider = values.provider === 'microsoft' ? 'microsoft' : 'google';
   const configuration = providerConfiguration({ provider, tenant: values.tenant });
+  if (purpose === 'workspace' && provider === 'google') {
+    configuration.scope = 'openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/contacts';
+  }
   const state = base64Url(crypto.randomBytes(24));
   const verifier = base64Url(crypto.randomBytes(48));
   const challenge = base64Url(crypto.createHash('sha256').update(verifier).digest());
@@ -69,10 +72,11 @@ async function authorizeOAuth(values) {
     prompt: 'consent',
     login_hint: String(values.email || '')
   }).toString();
-  await shell.openExternal(authorizeUrl.href);
   try {
+    await shell.openExternal(authorizeUrl.href);
     const code = await callback;
     const body = new URLSearchParams({ client_id: clientId, code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirectUri });
+    if (purpose === 'workspace' && values.clientSecret) body.set('client_secret', String(values.clientSecret));
     const response = await fetch(configuration.tokenUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body });
     const tokens = await response.json();
     if (!response.ok || !tokens.access_token || !tokens.refresh_token) throw new Error(tokens.error_description || 'Le fournisseur OAuth2 n’a pas retourné les jetons nécessaires.');

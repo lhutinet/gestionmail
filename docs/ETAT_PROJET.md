@@ -30,9 +30,12 @@ Le 9 novembre 2026, `npm.cmd run check` et `npm.cmd run smoke` ont réussi avec 
 
 ## Travail terminé ou intégré
 
-- La version déclarée est `1.0.7`. Elle ajoute le vidage de la corbeille, la sélection complète d’un dossier, la réponse à tous et améliore le compteur de messages non lus dans Windows.
+- La version déclarée localement est `1.0.8`, en cours de validation par le propriétaire. La version publiée précédente `1.0.7` ajoute le vidage de la corbeille, la sélection complète d’un dossier, la réponse à tous et améliore le compteur de messages non lus dans Windows.
 - La TODO du 18 décembre 2026 contient trois tâches terminées et aucune tâche ouverte. Elle couvre le vidage complet de la corbeille IMAP, la sélection de tous les messages d’un dossier et la commande Répondre à tous dans les deux lecteurs. Le smoke test avec profil temporaire vérifie la suppression simulée de 501 messages, la sélection de 105 messages et la prise en compte de Reply-To, À et Cc.
 - Le compteur Windows affiche le nombre de messages non lus des boîtes de réception synchronisées. Les tests vérifient les nombres à plusieurs chiffres, l’exclusion des copies locales et de la corbeille, ainsi que la conservation de l’état lu en POP3.
+- Les paramètres sont répartis en six onglets (Comptes, Apparence, Messagerie, Sauvegardes, Mises à jour et Administration). L’apparence propose deux dispositions, Monmail et Compact, combinables avec les huit palettes de couleurs, dont Bleu acier. Compact propose une navigation par onglets, une colonne commune pour les dossiers serveur et locaux, une liste de messages sur deux lignes et des commandes de lecture dans la barre de messagerie. Les séparations horizontales permettent d’ajuster les hauteurs des favoris, des dossiers du compte et du stockage local. Le menu Affichage propose également la lecture sous la liste des messages avec une séparation réglable en hauteur. Les dimensions sont mémorisées par disposition, et la fenêtre de lecture détachée reprend les choix d’apparence.
+- Les dossiers du compte et leurs favoris peuvent être colorés par clic droit. Les choix sont conservés localement par compte, suivent les renommages et déplacements effectués dans Monmail et utilisent la même palette que les dossiers locaux, enrichie du turquoise et du rose.
+- Une palette initiale personnelle peut être chargée depuis le fichier optionnel `folder-colors-preset.json` du profil. Monmail l’applique une seule fois aux comptes dont l’arborescence correspond, conserve les couleurs déjà choisies et laisse chaque couleur modifiable ou réinitialisable par clic droit.
 - Les derniers commits intègrent notamment la publication 1.0.x, la TODO locale, la sécurité IMAP, la lecture HTML, les liens de courriels et les apparences personnalisables.
 - Le workflow de Release Windows est en place pour les tags `v*`.
 - L'installateur NSIS et la version portable x64 sont configurés dans `package.json`.
@@ -40,7 +43,7 @@ Le 9 novembre 2026, `npm.cmd run check` et `npm.cmd run smoke` ont réussi avec 
 
 ## Ce qui reste à faire ou à décider
 
-Aucune tâche ouverte n'est suivie dans `TODO.md`. Les points suivants sont des besoins de maintenance observés, pas des engagements fonctionnels confirmés :
+Les dix tâches de `TODO.md` sont terminées au niveau de l'implémentation et des tests isolés. Les sept évolutions du 20 décembre 2026 couvrent les signatures multiples, le lecteur PDF intégré, le transfert entre comptes et dossiers locaux, la correction LanguageTool, la traduction LibreTranslate, Google Agenda et Google Contacts. Le rendu PDF a été vérifié visuellement ; les échanges IMAP et les API externes ont été simulés avec des données de test. L'activation des services Google et d'une instance LibreTranslate ainsi que les essais sur les comptes réels restent à effectuer par le propriétaire. Les points suivants sont des besoins de maintenance observés, pas des engagements fonctionnels confirmés :
 
 - décider si une suite de tests séparée et un lint doivent compléter le smoke test monolithique ;
 - décider si les gros fichiers `main.js`, `message-store.js` et `renderer/app.js` doivent être découpés ; une telle refactorisation doit rester progressive ;

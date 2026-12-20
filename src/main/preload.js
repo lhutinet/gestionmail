@@ -8,6 +8,13 @@ contextBridge.exposeInMainWorld('gestionMail', {
   deleteAccount: (accountId) => ipcRenderer.invoke('accounts:delete', accountId),
   chooseAccountLocalDirectory: (currentPath) => ipcRenderer.invoke('accounts:choose-local-directory', currentPath),
   listContacts: () => ipcRenderer.invoke('contacts:list'),
+  googleState: () => ipcRenderer.invoke('google:state'),
+  googleConnect: (values) => ipcRenderer.invoke('google:connect', values),
+  googleDisconnect: () => ipcRenderer.invoke('google:disconnect'),
+  googleCalendars: () => ipcRenderer.invoke('google:calendars'),
+  googleEvents: (calendarId, from, to) => ipcRenderer.invoke('google:events', calendarId, from, to),
+  googleCreateEvent: (values) => ipcRenderer.invoke('google:create-event', values),
+  googleSyncContacts: (upload) => ipcRenderer.invoke('google:sync-contacts', upload),
   saveContact: (contact) => ipcRenderer.invoke('contacts:save', contact),
   deleteContact: (contactId) => ipcRenderer.invoke('contacts:delete', contactId),
   importContacts: () => ipcRenderer.invoke('contacts:import'),
@@ -43,10 +50,17 @@ contextBridge.exposeInMainWorld('gestionMail', {
     return () => ipcRenderer.removeListener('composer:open', listener);
   },
   saveSignature: (accountId, html) => ipcRenderer.invoke('composer:save-signature', accountId, html),
+  deleteSignature: (accountId, signatureId) => ipcRenderer.invoke('composer:delete-signature', accountId, signatureId),
   saveTemplate: (template) => ipcRenderer.invoke('composer:save-template', template),
   deleteTemplate: (templateId) => ipcRenderer.invoke('composer:delete-template', templateId),
   chooseInlineImage: () => ipcRenderer.invoke('composer:choose-inline-image'),
   listFolders: (accountId) => ipcRenderer.invoke('folders:list', accountId),
+  transferMessages: (ids, destination, move) => ipcRenderer.invoke('messages:transfer', ids, destination, move),
+  onTransferProgress: (callback) => {
+    const listener = (_event, progress) => callback(progress);
+    ipcRenderer.on('messages:transfer-progress', listener);
+    return () => ipcRenderer.removeListener('messages:transfer-progress', listener);
+  },
   createRemoteFolder: (accountId, folderPath) => ipcRenderer.invoke('folders:create', accountId, folderPath),
   renameRemoteFolder: (accountId, folderPath, newPath, delimiter = '/') => ipcRenderer.invoke('folders:rename', accountId, folderPath, newPath, delimiter),
   deleteRemoteFolder: (accountId, folderPath, delimiter = '/') => ipcRenderer.invoke('folders:delete', accountId, folderPath, delimiter),
@@ -91,6 +105,10 @@ contextBridge.exposeInMainWorld('gestionMail', {
   getDroppedFilePath: (file) => webUtils.getPathForFile(file),
   inspectAttachmentPaths: (paths) => ipcRenderer.invoke('attachments:inspect-paths', paths),
   openAttachment: (messageId, attachmentIndex) => ipcRenderer.invoke('attachments:open', messageId, attachmentIndex),
+  previewPdf: (messageId, attachmentIndex) => ipcRenderer.invoke('attachments:preview-pdf', messageId, attachmentIndex),
+  checkGrammar: (text) => ipcRenderer.invoke('language:grammar', text),
+  translateText: (text, target) => ipcRenderer.invoke('language:translate', text, target),
+  saveTranslationKey: (value) => ipcRenderer.invoke('language:save-key', value),
   saveAttachment: (messageId, attachmentIndex) => ipcRenderer.invoke('attachments:save', messageId, attachmentIndex),
   showNotification: (title, body) => ipcRenderer.invoke('notifications:show', title, body),
   editorCommand: (command) => ipcRenderer.invoke('editor:command', command),

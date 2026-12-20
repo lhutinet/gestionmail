@@ -256,6 +256,22 @@ async function deleteRemoteMessage(account, reference) {
   return applyRemoteMessageBatch(account, [reference]);
 }
 
+async function openRemoteAppender(account) {
+  if (account.protocol !== 'imap') throw new Error('Le compte de destination doit utiliser IMAP.');
+  const client = imapClient(account);
+  await client.connect();
+  return {
+    async append(folder, message) {
+      const received = message.receivedAt ? new Date(message.receivedAt) : undefined;
+      const date = received && Number.isFinite(received.getTime()) ? received : undefined;
+      const appended = await client.append(folder, message.raw, message.isRead ? ['\\Seen'] : [], date);
+      if (!appended) throw new Error('Le serveur n’a pas confirmé le transfert.');
+      return appended;
+    },
+    close: () => client.logout().catch(() => undefined)
+  };
+}
+
 async function emptyRemoteTrash(account, folderPath) {
   if (account.protocol !== 'imap') throw new Error('La corbeille serveur nécessite un compte IMAP.');
   const client = imapClient(account);
@@ -395,6 +411,7 @@ async function sendMessage(account, message) {
 }
 
 module.exports = {
+  openRemoteAppender,
   copyRemoteMessage,
   createRemoteFolder,
   deleteRemoteFolder,

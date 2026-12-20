@@ -68,6 +68,24 @@ Pour OAuth2, créez une application de type bureau chez Google Cloud ou Microsof
 
 La page Paramètres permet de créer une sauvegarde dans un nouveau dossier et de la restaurer. La restauration redémarre l’application et conserve automatiquement les données remplacées dans un dossier `avant-restauration-*`.
 
+## Signatures, PDF et transfert de messages
+
+- Dans le rédacteur, le sélecteur Signatures permet de choisir une signature parmi celles enregistrées pour le compte. Le bouton de gestion permet de créer, modifier et supprimer les signatures, ainsi que de désigner une signature automatique.
+- Le bouton Aperçu PDF ouvre la pièce jointe dans le lecteur PDF intégré à Monmail.
+- Le bouton à deux flèches dans la barre de messagerie ouvre deux listes indépendantes. Sélectionnez les comptes ou dossiers locaux et utilisez Copier, Déplacer ou le glisser-déposer (Maj pour déplacer). Les destinations serveur utilisent IMAP. La suppression de la source intervient après acceptation de la copie par le serveur.
+
+## Correction et traduction
+
+Dans Paramètres > Messagerie, indiquez les adresses des services de langue. Le correcteur utilise LanguageTool (par défaut son API publique, à déclenchement manuel). Il propose des corrections dans le rédacteur. Une vérification locale peut utiliser `http://127.0.0.1:8081/v2/check` si LanguageTool est installé.
+
+Pour la traduction, configurez une instance LibreTranslate compatible, par défaut `http://127.0.0.1:5000/translate`. Une instance HTTPS et sa clé API facultative sont également acceptées. L'utilisateur doit disposer d'une instance active ou d'un accès au service de son choix. La clé est chiffrée dans le profil Windows. Les commandes Corriger et Traduire demandent confirmation avant de transmettre le texte au service choisi.
+
+## Google Agenda et Contacts
+
+Activez Google Calendar API et People API dans un projet Google Cloud, créez un client OAuth de type application de bureau et configurez son écran de consentement. Dans Paramètres > Comptes > Services Google, saisissez l'identifiant et le secret du client, puis autorisez l'accès depuis le navigateur.
+
+Le calendrier permet de consulter les événements du mois, de créer un rendez-vous avec rappel et de l'associer à un mail. Dans le carnet d'adresses, le bouton Google permet de récupérer les contacts compatibles avec les adresses e-mail Monmail ou de synchroniser les nouveautés et modifications dans les deux sens. Les conflits et suppressions sont conservés pour décision manuelle, ainsi que les contacts locaux sans équivalent Google. Les jetons sont chiffrés sur le poste.
+
 ## Mises à jour
 
 Les mises à jour utilisent les versions publiques du dépôt GitHub `lhutinet/gestionmail`. La recherche peut être automatique, mais le téléchargement et l’installation restent des actions explicites. Seule la version NSIS installée est actualisable ; la version portable doit être remplacée manuellement.

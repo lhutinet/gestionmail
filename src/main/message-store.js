@@ -801,6 +801,12 @@ function getMessageReference(id) {
   if (!message) throw new Error('Message introuvable.');
   return message;
 }
+function getTransferMessage(id) {
+  const database = db();
+  const stored = database.prepare('SELECT * FROM messages WHERE id = ?').get(id);
+  if (!stored) throw new Error('Message source introuvable.');
+  return { raw: buildEml(database, stored), receivedAt: stored.received_at, isRead: Boolean(stored.is_read) };
+}
 
 function setMessageRead(id, isRead) {
   const result = db().prepare('UPDATE messages SET is_read = ? WHERE id = ?').run(isRead ? 1 : 0, id);
@@ -935,7 +941,7 @@ function getLocalFolderPath(localFolderId) {
 }
 
 function setLocalFolderColor(localFolderId, colorValue) {
-  const allowedColors = ['', 'blue', 'green', 'yellow', 'orange', 'red', 'purple', 'gray'];
+  const allowedColors = ['', 'blue', 'green', 'yellow', 'orange', 'red', 'purple', 'gray', 'cyan', 'pink', 'navy', 'darkgreen'];
   const color = allowedColors.includes(String(colorValue || '')) ? String(colorValue || '') : '';
   const result = db().prepare('UPDATE local_folders SET color = ? WHERE id = ?').run(color, Number(localFolderId));
   if (!result.changes) throw new Error('Dossier local introuvable.');
@@ -1602,6 +1608,7 @@ module.exports = {
   getLocalFolderPath,
   getMessage,
   getMessageReference,
+  getTransferMessage,
   getReplyAddressSource,
   listMessages,
   listContacts,

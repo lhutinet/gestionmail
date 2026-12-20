@@ -5,7 +5,7 @@ const { getSettings } = require('./settings-store');
 const { listAccounts } = require('./account-store');
 const { getTodoPaths } = require('./todo-store');
 
-const USER_FILES = ['accounts.json', 'composer.json'];
+const USER_FILES = ['accounts.json', 'composer.json', 'folder-colors-preset.json', 'google-integration.json', 'language-key.json'];
 
 function copyIfExists(source, target) {
   if (!fs.existsSync(source)) return;
@@ -100,9 +100,16 @@ function applyPendingRestore() {
   }
 
   for (const filename of USER_FILES) copyIfExists(path.join(root, 'profil', filename), path.join(userData, filename));
+  for (const filename of ['google-integration.json', 'language-key.json']) {
+    if (!fs.existsSync(path.join(root, 'profil', filename))) fs.rmSync(path.join(userData, filename), { force: true });
+  }
   copyIfExists(path.join(root, 'profil', 'appearance'), path.join(userData, 'appearance'));
   restoreTodoFiles(path.join(root, 'profil'));
-  const backedSettings = { ...currentSettings, ...JSON.parse(JSON.stringify(validateBackup(root).settings || {})), dataDirectory: currentSettings.dataDirectory };
+  const restoredSettings = JSON.parse(JSON.stringify(validateBackup(root).settings || {}));
+  if (!restoredSettings.interfaceLayout && restoredSettings.interfaceSkin) {
+    restoredSettings.interfaceLayout = restoredSettings.interfaceSkin === 'steel' ? 'compact' : 'standard';
+  }
+  const backedSettings = { ...currentSettings, ...restoredSettings, dataDirectory: currentSettings.dataDirectory };
   fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify(backedSettings, null, 2), 'utf8');
   fs.rmSync(path.join(currentSettings.dataDirectory, 'messages.sqlite-wal'), { force: true });
   fs.rmSync(path.join(currentSettings.dataDirectory, 'messages.sqlite-shm'), { force: true });

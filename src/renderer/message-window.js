@@ -334,6 +334,9 @@ async function loadMessage() {
     container.append(notice);
   }
   container.append(body);
+  const translation = translationButton(message.textBody || body.innerText);
+  headers.append(translation);
+  headers.append(calendarMessageButton(message));
 
   if (message.attachments?.length) {
     const attachments = document.createElement('div');
@@ -370,6 +373,17 @@ async function loadMessage() {
         { label: 'Enregistrer dans Téléchargements', action: () => save.click() }
       ]));
       item.append(button, save);
+      if (/\.pdf$/i.test(attachment.filename) || attachment.contentType === 'application/pdf') {
+        const preview = document.createElement('button');
+        preview.type = 'button';
+        preview.className = 'attachment-button';
+        preview.textContent = 'Aperçu PDF';
+        preview.addEventListener('click', async () => {
+          try { await window.gestionMail.previewPdf(message.id, attachment.attachmentIndex); }
+          catch (error) { window.alert(readableError(error)); }
+        });
+        item.append(preview);
+      }
       attachments.append(item);
     }
     headers.after(attachments);
@@ -423,9 +437,11 @@ function applyInterfaceColor(value) {
 function applyWindowSettings(settings) {
   const fontSize = [13, 14, 15, 16, 17].includes(Number(settings.fontSize)) ? Number(settings.fontSize) : 15;
   document.documentElement.style.setProperty('--ui-font-size', `${fontSize - 2}px`);
-  document.documentElement.dataset.skin = ['classic', 'ocean', 'graphite', 'sand', 'neon', 'candy', 'forest'].includes(String(settings.interfaceSkin))
+  document.documentElement.dataset.skin = ['classic', 'ocean', 'graphite', 'sand', 'neon', 'candy', 'forest', 'steel'].includes(String(settings.interfaceSkin))
     ? String(settings.interfaceSkin)
     : 'classic';
+  document.documentElement.dataset.layout = (settings.interfaceLayout ?? (settings.interfaceSkin === 'steel' ? 'compact' : 'standard')) === 'compact'
+    ? 'compact' : 'standard';
   const radius = Math.min(28, Math.max(4, Number(settings.cornerRadius) || 9));
   const dim = Math.min(70, Math.max(0, Number(settings.backgroundDim) || 0));
   const backgroundUrl = String(settings.backgroundImageUrl || '');

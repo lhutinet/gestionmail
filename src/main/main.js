@@ -11,10 +11,10 @@ const { autoUpdater } = require('electron-updater');
 const { deleteAccount, getAccountWithPassword, listAccounts, saveAccount, validateAccount } = require('./account-store');
 const {
   changeDataDirectory, checkpointDatabase, copyMessageToLocal, copyStoredFolderToLocal, copyStoredFolderTreeToLocal, countUnreadMessages, createLocalFolder, deleteAccountFolderMessages, deleteAccountMessages, deleteContact, deleteContactGroup, deleteLocalFolder, deleteLocalFolderTree, deleteMailRule, duplicateLocalFolderTree,
-  getAttachment, getLocalFolderPath, getMessage, getMessageReference, getReplyAddressSource, listContactGroups, listContacts, listLocalFolders,
+  getAttachment, getLocalFolderPath, getMessage, getMessageReference, getTransferMessage, getReplyAddressSource, listContactGroups, listContacts, listLocalFolders,
   deleteDraft, getDraft, isMailRuleApplied, listDrafts, listMailRules, listMessages, listRuleCandidateMessages, listUnindexedEmlFiles, markMailRuleApplied, mergeDuplicateContacts, moveLocalFolder, registerLocalEmlFile, removeLocalMessage, renameAccountFolderMessages, renameLocalFolder, saveContact, saveContactGroup, saveDraft, saveMailRule, searchMessages, setLocalFolderColor, setMessageRead, storeMessage, storeSentMessage
 } = require('./message-store');
-const { getSettings, saveSettings } = require('./settings-store');
+const { getSettings, getFolderColorPreset, saveSettings } = require('./settings-store');
 const { deleteTodo, listTodos, saveTodo } = require('./todo-store');
 const {
   canAdministerIdeas,
@@ -27,17 +27,20 @@ const {
   logoutIdeasAdmin,
   updateIdea
 } = require('./idea-service');
-const { deleteTemplate, getComposerData, saveSignature, saveTemplate } = require('./composer-store');
+const { deleteSignature, deleteTemplate, getComposerData, saveSignature, saveTemplate } = require('./composer-store');
 const { applyPendingRestore, createBackup, scheduleRestore } = require('./backup-store');
 const { authorizeOAuth } = require('./oauth-service');
+const { checkGrammar, saveTranslationKey, translateText } = require('./language-service');
+const { googleState, googleConnect, googleDisconnect, listCalendars, listCalendarEvents, createCalendarEvent, syncGoogleContacts } = require('./google-service');
 const {
-  applyRemoteMessageBatch, copyRemoteMessage, createRemoteFolder, deleteRemoteFolder, deleteRemoteMessage, emptyRemoteTrash, listFolders, moveRemoteMessage, renameRemoteFolder, sendMessage, setRemoteReadState,
+  openRemoteAppender, applyRemoteMessageBatch, copyRemoteMessage, createRemoteFolder, deleteRemoteFolder, deleteRemoteMessage, emptyRemoteTrash, listFolders, moveRemoteMessage, renameRemoteFolder, sendMessage, setRemoteReadState,
   syncAccount, testConfiguration
 } = require('./mail-service');
 const isSmokeTest = process.argv.includes('--smoke-test');
 const startupStartedAt = performance.now();
 const startupMetrics = { processStartedAt: new Date().toISOString(), windowReadyMs: null, localScanMs: null, localScanFiles: 0 };
 let mainWindow = null;
+let transferInProgress = false;
 let tray = null;
 let isQuitting = false;
 const messageWindows = new Map();
@@ -54,6 +57,7 @@ function settingsForRenderer(settings = getSettings()) {
   const backgroundPath = filename ? path.join(app.getPath('userData'), 'appearance', filename) : '';
   return {
     ...settings,
+    folderColorPreset: getFolderColorPreset(),
     backgroundImageUrl: backgroundPath && fs.existsSync(backgroundPath) ? pathToFileURL(backgroundPath).href : ''
   };
 }
@@ -663,6 +667,294 @@ function createWindow() {
             !selectionResult.localTrashHidden || !selectionResult.serverTrashVisible) {
           throw new Error('Échec des commandes de sélection complète et de corbeille dans le lecteur.');
         }
+        const steelResult = await window.webContents.executeJavaScript(`(() => {
+          const previousWidths = JSON.stringify(columnWidths);
+          applyInterfaceAppearance({ ...currentSettings, interfaceLayout: 'compact', interfaceSkin: 'steel', backgroundImageUrl: '' });
+          currentSettings = { ...currentSettings, toolbarShortcuts: ['compose', 'sync', 'sent'], groupConversations: false };
+          selectedFolder = 'INBOX';
+          viewingLocal = false;
+          selectedMessageIds.clear();
+          accounts = [{ id: 'selection-smoke', name: 'Compte de démonstration', protocol: 'imap', email: 'demo@example.test' }];
+          folders = [
+            { path: 'INBOX', name: 'Réception', specialUse: '\\\\Inbox', delimiter: '/', selectable: true },
+            ...['Archives', 'Association', 'Association/Réunions', 'Association/Projets', 'Documents', 'Famille', 'Voyages', 'Envoyés', 'Brouillons', 'Corbeille'].map(path => ({ path, delimiter: '/', selectable: true }))
+          ];
+          localFolders = [];
+          messages = Array.from({ length: 10 }, (_, index) => ({
+            id: 'steel-' + index,
+            subject: ['Réunion du comité', 'Confirmation de réservation', 'Documents du projet', 'Votre commande est disponible', 'Actualités de décembre'][index % 5],
+            sender: ['Association', 'Service clients', 'Camille Martin', 'Équipe projet'][index % 4],
+            preview: 'Bonjour, voici les informations complémentaires pour votre dossier.',
+            receivedAt: '2026-12-20T09:00:00.000Z',
+            isRead: index > 2
+          }));
+          welcome.hidden = true;
+          mailView.hidden = false;
+          searchInput.disabled = false;
+          composeButton.disabled = false;
+          renderAccounts();
+          renderFolders();
+          renderLocalFolders();
+          renderMessages();
+          resetMessageContent();
+          updateBulkActions();
+          document.querySelector('.toolbar h1').textContent = 'Réception';
+          statusLine.textContent = 'Compte de démonstration';
+          closeContextMenu();
+          const navigation = document.querySelector('.steel-navigation');
+          const sidebar = document.querySelector('.sidebar').getBoundingClientRect();
+          const localSidebarRect = document.querySelector('.local-sidebar').getBoundingClientRect();
+          const result = {
+            available: Boolean(document.querySelector('input[name="interfaceSkin"][value="steel"]')),
+            navigationVisible: getComputedStyle(navigation).display === 'flex',
+            oneColumn: Math.abs(sidebar.left - localSidebarRect.left) < 1,
+            rowHeight: document.querySelector('.message-row').getBoundingClientRect().height,
+            commands: document.querySelectorAll('.steel-mail-command').length,
+            count: document.querySelector('#steel-message-count').textContent
+          };
+          localSidebarToggle.click();
+          const beforeResize = localSidebar.getBoundingClientRect().height;
+          const originalCapture = steelLocalResizer.setPointerCapture;
+          try {
+            // Le déplacement est simulé dans le profil temporaire.
+            steelLocalResizer.setPointerCapture = () => {};
+            for (const [type, y] of [['pointerdown', 500], ['pointermove', 400], ['pointerup', 400]]) {
+              steelLocalResizer.dispatchEvent(new PointerEvent(type, { pointerId: 12, clientY: y, button: 0, bubbles: true, cancelable: true }));
+            }
+          } finally {
+            steelLocalResizer.setPointerCapture = originalCapture;
+          }
+          const afterResize = localSidebar.getBoundingClientRect().height;
+          result.verticalDrag = afterResize === beforeResize + 100 &&
+            Number(localStorage.getItem(steelLocalHeightStorageKey)) === afterResize;
+          steelLocalResizer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+          const resizedHeight = localSidebar.getBoundingClientRect().height;
+          result.verticalKeyboard = resizedHeight === afterResize + 10;
+          localSidebarToggle.click();
+          localSidebarToggle.click();
+          result.verticalRemembered = localSidebar.getBoundingClientRect().height === resizedHeight;
+          const compactWidths = JSON.stringify(columnWidths);
+          result.independentPalettes = ['classic', 'ocean', 'graphite', 'sand', 'neon', 'candy', 'forest', 'steel'].every(skin => {
+            applyInterfaceSkin(skin);
+            return document.documentElement.dataset.skin === skin &&
+              document.documentElement.dataset.layout === 'compact' &&
+              getComputedStyle(navigation).display === 'flex' &&
+              JSON.stringify(columnWidths) === compactWidths &&
+              Math.abs(document.querySelector('.sidebar').getBoundingClientRect().left - localSidebar.getBoundingClientRect().left) < 1;
+          });
+          applyInterfaceLayout('standard');
+          result.normalRestored = JSON.stringify(columnWidths) === previousWidths &&
+            document.documentElement.dataset.skin === 'steel' &&
+            getComputedStyle(navigation).display === 'none' && getComputedStyle(steelLocalResizer).display === 'none';
+          applyInterfaceAppearance({ ...currentSettings, interfaceLayout: 'compact', interfaceSkin: 'steel', backgroundImageUrl: '' });
+          result.verticalSkinRestored = localSidebar.getBoundingClientRect().height === resizedHeight;
+          steelLocalResizer.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+          result.verticalReset = localSidebar.getBoundingClientRect().height === defaultSteelLocalHeight() &&
+            localStorage.getItem(steelLocalHeightStorageKey) === null;
+          function dragDown(separator, distance) {
+            const originalCapture = separator.setPointerCapture;
+            try {
+              separator.setPointerCapture = () => {};
+              for (const [type, y] of [['pointerdown', 300], ['pointermove', 300 + distance], ['pointerup', 300 + distance]]) {
+                separator.dispatchEvent(new PointerEvent(type, { pointerId: 13, clientY: y, button: 0, bubbles: true, cancelable: true }));
+              }
+            } finally {
+              separator.setPointerCapture = originalCapture;
+            }
+          }
+          const favoritesBefore = favoriteList.getBoundingClientRect().height;
+          const foldersBefore = folderList.getBoundingClientRect().height;
+          dragDown(steelFavoritesResizer, 60);
+          const favoritesAfter = favoriteList.getBoundingClientRect().height;
+          result.favoritesResize = favoritesAfter === favoritesBefore + 60 &&
+            folderList.getBoundingClientRect().height < foldersBefore &&
+            Number(localStorage.getItem(steelPaneHeights.favorites.key)) === favoritesAfter;
+          steelFavoritesResizer.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+          result.favoritesReset = favoriteList.getBoundingClientRect().height === favoritesBefore &&
+            localStorage.getItem(steelPaneHeights.favorites.key) === null;
+          steelReaderLayoutSelect.value = 'stacked';
+          steelReaderLayoutSelect.dispatchEvent(new Event('change'));
+          const listBefore = messageList.getBoundingClientRect().height;
+          const readerBefore = messageContent.getBoundingClientRect().height;
+          result.stackedLayout = getComputedStyle(steelMailResizer).display !== 'none' &&
+            messageContent.getBoundingClientRect().top > messageList.getBoundingClientRect().bottom;
+          dragDown(steelMailResizer, 45);
+          const listAfter = messageList.getBoundingClientRect().height;
+          result.mailResize = listAfter === listBefore + 45 &&
+            messageContent.getBoundingClientRect().height < readerBefore &&
+            Number(localStorage.getItem(steelPaneHeights.messages.key)) === listAfter;
+          steelReaderLayoutSelect.value = 'side';
+          steelReaderLayoutSelect.dispatchEvent(new Event('change'));
+          const horizontalHandleHidden = getComputedStyle(steelMailResizer).display === 'none';
+          steelReaderLayoutSelect.value = 'stacked';
+          steelReaderLayoutSelect.dispatchEvent(new Event('change'));
+          result.mailRemembered = horizontalHandleHidden && messageList.getBoundingClientRect().height === listAfter;
+          steelMailResizer.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+          result.mailReset = messageList.getBoundingClientRect().height === listBefore &&
+            localStorage.getItem(steelPaneHeights.messages.key) === null;
+          const association = folderList.querySelector('.server-folder[title="Association"]');
+          association.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 180 }));
+          const greenColor = [...document.querySelectorAll('.context-menu button')].find(button => button.textContent.includes('Vert'));
+          greenColor?.click();
+          toggleFavorite('Association');
+          const colored = folderList.querySelector('.server-folder[title="Association"]');
+          const favorite = favoriteList.querySelector('.server-folder[title="Association"]');
+          result.folderColor = colored?.dataset.color === 'green' && favorite?.dataset.color === 'green' &&
+            getComputedStyle(colored).getPropertyValue('--folder-icon-color').trim() === '#43a46f' &&
+            serverFolderColors().get('Association') === 'green' && !serverFolderColors('other-smoke-account').size;
+          changeServerFolderColor(folders.find(folder => folder.path === 'Association/Réunions'), 'pink');
+          updateServerFolderColorPaths(selectedAccountId, 'Association', 'Archive association', '/');
+          result.folderColorMoved = serverFolderColors().get('Archive association') === 'green' &&
+            serverFolderColors().get('Archive association/Réunions') === 'pink' &&
+            !serverFolderColors().has('Association');
+          updateServerFolderColorPaths(selectedAccountId, 'Archive association', 'Association', '/');
+          changeServerFolderColor(folders.find(folder => folder.path === 'Archives'), 'red');
+          updateServerFolderColorPaths(selectedAccountId, 'Archives', null, '/');
+          result.folderColorDeleted = !serverFolderColors().has('Archives');
+          changeServerFolderColor(folders.find(folder => folder.path === 'Documents'), 'cyan');
+          changeServerFolderColor(folders.find(folder => folder.path === 'Famille'), 'pink');
+          changeServerFolderColor(folders.find(folder => folder.path === 'Voyages'), 'yellow');
+          changeServerFolderColor(folders.find(folder => folder.path === 'Archives'), 'purple');
+          changeServerFolderColor(folders.find(folder => folder.path === 'Corbeille'), 'gray');
+          changeServerFolderColor(folders.find(folder => folder.path === 'Archives'), '');
+          result.folderColorReset = folderList.querySelector('.server-folder[title="Archives"]').dataset.color === 'default' &&
+            !serverFolderColors().has('Archives');
+          changeServerFolderColor(folders.find(folder => folder.path === 'Archives'), 'purple');
+          const preset = currentSettings.folderColorPreset;
+          const presetFolders = ['INBOX', 'INBOX.Groupe test', 'INBOX.Groupe test.Sous groupe', 'INBOX.Projets test', 'INBOX.Autre']
+            .map(path => ({ path, delimiter: '.', selectable: true }));
+          saveServerFolderColors('preset-smoke', new Map([['INBOX.Groupe test', 'red']]));
+          const unrelatedCount = seedReferenceFolderColors('other-preset-smoke', [presetFolders[0], presetFolders[4]]);
+          const seeded = seedReferenceFolderColors('preset-smoke', presetFolders);
+          const seededColors = serverFolderColors('preset-smoke');
+          result.presetApplied = preset?.id === 'smoke-palette' && seeded === 4 && unrelatedCount === 0 &&
+            seededColors.get('INBOX') === 'green' && seededColors.get('INBOX.Groupe test') === 'red' &&
+            seededColors.get('INBOX.Groupe test.Sous groupe') === 'pink' &&
+            seededColors.get('INBOX.Projets test') === 'gray' && seededColors.get('INBOX.Autre') === 'navy' &&
+            !serverFolderColors('other-preset-smoke').size;
+          seededColors.delete('INBOX.Groupe test.Sous groupe');
+          seededColors.set('INBOX.Projets test', 'orange');
+          saveServerFolderColors('preset-smoke', seededColors);
+          result.presetEditable = seedReferenceFolderColors('preset-smoke', presetFolders) === 0 &&
+            !serverFolderColors('preset-smoke').has('INBOX.Groupe test.Sous groupe') &&
+            serverFolderColors('preset-smoke').get('INBOX.Projets test') === 'orange';
+          steelReaderLayoutSelect.value = 'side';
+          steelReaderLayoutSelect.dispatchEvent(new Event('change'));
+          return result;
+        })()`);
+        if (!steelResult.available || !steelResult.navigationVisible || !steelResult.oneColumn ||
+            steelResult.rowHeight > 50 || steelResult.commands !== 4 || steelResult.count !== '10 mails' ||
+            !steelResult.independentPalettes || !steelResult.normalRestored || !steelResult.verticalDrag || !steelResult.verticalKeyboard ||
+            !steelResult.verticalRemembered || !steelResult.verticalSkinRestored || !steelResult.verticalReset ||
+            !steelResult.favoritesResize || !steelResult.favoritesReset || !steelResult.stackedLayout ||
+            !steelResult.mailResize || !steelResult.mailRemembered || !steelResult.mailReset ||
+            !steelResult.folderColor || !steelResult.folderColorMoved || !steelResult.folderColorDeleted || !steelResult.folderColorReset ||
+            !steelResult.presetApplied || !steelResult.presetEditable) {
+          throw new Error(`Échec du skin Bleu acier : ${JSON.stringify(steelResult)}`);
+        }
+        const settingsTabsResult = await window.webContents.executeJavaScript(`(() => {
+          const tabs = [...settingsForm.querySelectorAll('[data-settings-tab]')];
+          const panels = [...settingsForm.querySelectorAll('[role="tabpanel"]')];
+          const tabsValid = tabs.length === 6 && tabs.every(tab => {
+            tab.click();
+            return tab.getAttribute('aria-selected') === 'true' &&
+              panels.filter(panel => !panel.hidden).length === 1 &&
+              !document.getElementById(tab.getAttribute('aria-controls')).hidden;
+          });
+          activateSettingsTab('appearance');
+          settingsForm.elements.interfaceLayout.value = 'compact';
+          settingsForm.elements.interfaceSkin.value = 'steel';
+          settingsForm.elements.fontSize.value = String(currentSettings.fontSize);
+          settingsForm.querySelector('input[name="interfaceSkin"][value="graphite"]').click();
+          const palettePreview = document.documentElement.dataset.skin === 'graphite' &&
+            document.documentElement.dataset.layout === 'compact';
+          settingsForm.querySelector('input[name="interfaceLayout"][value="standard"]').click();
+          const layoutPreview = document.documentElement.dataset.skin === 'graphite' &&
+            document.documentElement.dataset.layout === 'standard';
+          applyInterfaceAppearance({ ...currentSettings, interfaceLayout: 'compact', interfaceSkin: 'steel', backgroundImageUrl: '' });
+          applyInterfaceColor(currentSettings.interfaceColor);
+          return tabsValid && palettePreview && layoutPreview;
+        })()`);
+        if (!settingsTabsResult) throw new Error('Échec de la navigation dans les paramètres.');
+        const pdf = await window.webContents.printToPDF({ printBackground: true });
+        const pdfId = storeMessage({ accountId: '__pdf_smoke__', remoteId: 'test', subject: 'Aperçu PDF', attachments: [{ filename: 'test.pdf', contentType: 'application/pdf', content: pdf }] });
+        const previewed = await window.webContents.executeJavaScript(`window.gestionMail.previewPdf('${pdfId}', 0)`);
+        const previewWindow = BrowserWindow.getAllWindows().find(item => item !== window && item.webContents.getURL().endsWith('/test.pdf'));
+        if (!previewed.opened || !previewWindow || !previewWindow.webContents.getLastWebPreferences().sandbox) throw new Error('Échec de l’ouverture du PDF dans Monmail.');
+        if (process.argv.includes('--capture-skin')) {
+          previewWindow.webContents.setBackgroundThrottling(false);
+          previewWindow.showInactive();
+          await new Promise(resolve => setTimeout(resolve, 7000));
+          await previewWindow.webContents.capturePage();
+          const pdfPreviewPath = path.join(app.getPath('userData'), 'apercu-pdf.png');
+          fs.writeFileSync(pdfPreviewPath, (await previewWindow.webContents.capturePage()).toPNG());
+          console.info(`Aperçu PDF : ${pdfPreviewPath}`);
+          console.info('Lecteur PDF :', await previewWindow.webContents.executeJavaScript('({ type: document.contentType, elements: [...document.body.children].map(element => element.tagName) })'));
+        }
+        previewWindow.destroy();
+        removeLocalMessage(pdfId);
+        const transferAccount = await saveAccount({
+          name: 'Compte transfert test', email: 'transfer@example.test', protocol: 'imap',
+          incomingHost: 'imap.example.test', incomingPort: 993, incomingSecure: true,
+          outgoingHost: 'smtp.example.test', outgoingPort: 465, outgoingSecure: true,
+          username: 'transfer@example.test', password: 'secret-test'
+        });
+        const sourceFolder = createLocalFolder('Source transfert', null, transferAccount.id, transferAccount.email, transferAccount.localDirectory);
+        const sourceId = storeMessage({ accountId: '__transfer_smoke__', remoteId: 'test', subject: 'Transfert test', text: 'Bonjour', attachments: [{ filename: 'test.txt', content: Buffer.from('ok') }] });
+        const localSource = copyMessageToLocal(sourceId, sourceFolder.id);
+        const { ImapFlow } = require('imapflow');
+        let acceptAppend = false;
+        const originals = { connect: ImapFlow.prototype.connect, logout: ImapFlow.prototype.logout, append: ImapFlow.prototype.append };
+        const originalConfirmation = dialog.showMessageBox;
+        try {
+          Object.assign(ImapFlow.prototype, { async connect() {}, async logout() {}, async append(_folder, raw) {
+            const parsed = await simpleParser(raw);
+            if (parsed.subject !== 'Transfert test' || parsed.attachments[0]?.content.toString() !== 'ok') throw new Error('Message transféré incomplet.');
+            return acceptAppend ? { uid: 42 } : false;
+          } });
+          dialog.showMessageBox = async () => ({ response: 1 });
+          const command = `window.gestionMail.transferMessages(${JSON.stringify([localSource.id])}, ${JSON.stringify({ accountId: transferAccount.id, folder: 'INBOX' })}, true)`;
+          const rejected = await window.webContents.executeJavaScript(command);
+          if (!rejected.error || rejected.transferred || !getMessage(localSource.id)) throw new Error('Un transfert refusé doit conserver la source.');
+          acceptAppend = true;
+          const moved = await window.webContents.executeJavaScript(command);
+          if (moved.transferred !== 1 || moved.error || listMessages('__local__', `local:${sourceFolder.id}`).length) throw new Error('Échec du déplacement local vers IMAP.');
+        } finally {
+          Object.assign(ImapFlow.prototype, originals);
+          dialog.showMessageBox = originalConfirmation;
+          deleteLocalFolder(sourceFolder.id);
+          removeLocalMessage(sourceId);
+          deleteAccount(transferAccount.id);
+        }
+        if (process.argv.includes('--capture-skin')) {
+          const previewPath = path.join(app.getPath('userData'), 'bleu-acier.png');
+          window.webContents.setBackgroundThrottling(false);
+          await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+          await window.webContents.capturePage();
+          fs.writeFileSync(previewPath, (await window.webContents.capturePage()).toPNG());
+          console.info(`Aperçu Bleu acier : ${previewPath}`);
+          for (const [layout, skin] of [['compact', 'graphite'], ['standard', 'steel']]) {
+            await window.webContents.executeJavaScript(`applyInterfaceAppearance({ ...currentSettings, interfaceLayout: '${layout}', interfaceSkin: '${skin}', backgroundImageUrl: '' }); applyInterfaceColor(currentSettings.interfaceColor);`);
+            await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+            const combinationPath = path.join(app.getPath('userData'), `${layout}-${skin}.png`);
+            await window.webContents.capturePage();
+            fs.writeFileSync(combinationPath, (await window.webContents.capturePage()).toPNG());
+            console.info(`Aperçu ${layout} / ${skin} : ${combinationPath}`);
+          }
+          await window.webContents.executeJavaScript(`(() => {
+            applyInterfaceAppearance({ ...currentSettings, interfaceLayout: 'compact', interfaceSkin: 'steel', backgroundImageUrl: '' });
+            applyInterfaceColor(currentSettings.interfaceColor);
+            settingsForm.elements.interfaceLayout.value = 'compact';
+            settingsForm.elements.interfaceSkin.value = 'steel';
+            settingsForm.elements.fontSize.value = String(currentSettings.fontSize);
+            activateSettingsTab('appearance');
+            settingsDialog.showModal();
+          })()`);
+          await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+          const settingsPreviewPath = path.join(app.getPath('userData'), 'parametres-apparence.png');
+          fs.writeFileSync(settingsPreviewPath, (await window.webContents.capturePage()).toPNG());
+          console.info(`Aperçu des paramètres : ${settingsPreviewPath}`);
+        }
       } catch (error) {
         console.error(error);
         process.exitCode = 1;
@@ -845,15 +1137,98 @@ app.whenReady().then(async () => {
       deleteContact(smokeContact.id);
       deleteContact(secondContact.id);
       if (listContacts().length) throw new Error('Échec du contrôle de suppression du contact.');
+      fs.writeFileSync(path.join(app.getPath('userData'), 'composer.json'), JSON.stringify({ signatures: { '__smoke__': '<strong>Signature test</strong>' }, templates: [] }));
+      if (getComposerData('__smoke__').signatures[0]?.id !== 'legacy') throw new Error('Échec de la migration d’une ancienne signature.');
       saveSignature('__smoke__', '<strong>Signature test</strong>');
       const template = saveTemplate({ name: 'Modèle test', subject: 'Objet', htmlBody: '<p>Corps</p>' });
       if (getComposerData('__smoke__').signature !== '<strong>Signature test</strong>' || getComposerData('__smoke__').templates.length !== 1) {
         throw new Error('Échec du contrôle des signatures et modèles.');
       }
       deleteTemplate(template.id);
+      const signatureResult = saveSignature('__smoke__', { name: 'Signature secondaire', html: 'Autre signature', isDefault: false });
+      if (signatureResult.signatures.length !== 2 || signatureResult.signature !== '<strong>Signature test</strong>') throw new Error('Échec des signatures multiples.');
+      const secondarySignature = signatureResult.signatures.find(item => item.name === 'Signature secondaire');
+      const preferredSignature = saveSignature('__smoke__', { ...secondarySignature, isDefault: true });
+      if (preferredSignature.signature !== 'Autre signature') throw new Error('Échec de la signature par défaut.');
+      if (deleteSignature('__smoke__', secondarySignature.id).signatures.length !== 1) throw new Error('Échec de la suppression d’une signature.');
+      // Les services externes sont simulés avec des données de démonstration.
+      const originalFetch = global.fetch;
+      try {
+        const { safeStorage } = require('electron');
+        const encrypted = (await safeStorage.encryptStringAsync('test-token')).toString('base64');
+        fs.writeFileSync(path.join(app.getPath('userData'), 'google-integration.json'), JSON.stringify({
+          email: 'google@example.test', clientId: 'test-client', accessToken: encrypted, refreshToken: encrypted,
+          expiresAt: Date.now() + 3600000, contactLinks: {}
+        }));
+        const remotePeople = [{
+          resourceName: 'people/test', names: [{ displayName: 'Contact Google' }],
+          emailAddresses: [{ value: 'google-contact@example.test' }], phoneNumbers: [{ value: '0102030405' }, { value: '0203040506' }],
+          metadata: { sources: [{ type: 'CONTACT', id: 'test', etag: 'etag' }] }
+        }];
+        const requests = [];
+        global.fetch = async (url, options = {}) => {
+          const address = new URL(url);
+          requests.push({ address, options });
+          let response;
+          if (address.pathname === '/v2/check') response = { matches: [{ offset: 0, length: 3, message: 'Correction test', replacements: [{ value: 'Bon' }] }] };
+          else if (address.pathname === '/translate') response = { translatedText: 'Bonjour' };
+          else if (address.pathname.endsWith('/calendarList')) response = { items: [{ id: 'primary', summary: 'Agenda test', primary: true, accessRole: 'owner' }] };
+          else if (address.pathname.endsWith('/events') && options.method === 'POST') response = { id: 'event-test', summary: 'Rendez-vous test' };
+          else if (address.pathname.endsWith('/events')) response = { items: [{ id: 'event-test', summary: 'Rendez-vous test', start: { dateTime: '2026-12-21T09:00:00Z' }, extendedProperties: { private: { monmailMessageId: '__smoke__:test' } } }] };
+          else if (address.pathname.endsWith('/connections')) response = { connections: remotePeople };
+          else if (address.pathname.endsWith(':updateContact')) {
+            const body = JSON.parse(options.body);
+            if (address.searchParams.get('updatePersonFields') !== 'phoneNumbers' || body.phoneNumbers.length !== 2) throw new Error('Une modification locale ne doit pas écraser les autres champs Google.');
+            remotePeople[0].phoneNumbers = body.phoneNumbers;
+            response = remotePeople[0];
+          }
+          else if (address.pathname.endsWith(':createContact')) response = { resourceName: 'people/local-test', ...JSON.parse(options.body) };
+          else throw new Error('Requête externe imprévue durant le test.');
+          return new Response(JSON.stringify(response), { status: 200 });
+        };
+        const correction = await checkGrammar('Bno', 'https://api.languagetool.org/v2/check');
+        if (correction[0]?.replacements[0] !== 'Bon') throw new Error('Échec du correcteur grammatical.');
+        await saveTranslationKey('translation-test', 'http://127.0.0.1:5000/translate');
+        if (await translateText('Hello', 'fr', 'http://127.0.0.1:5000/translate') !== 'Bonjour' ||
+            JSON.parse(requests.at(-1).options.body).api_key !== 'translation-test') throw new Error('Échec du service de traduction.');
+        await saveTranslationKey('');
+        if (!googleState().connected || Object.keys(googleState()).some(key => /token|secret/i.test(key))) throw new Error('L’état Google expose des données inattendues.');
+        const calendars = await listCalendars();
+        const events = await listCalendarEvents('primary', '2026-12-01', '2027-01-01');
+        const created = await createCalendarEvent({ calendarId: 'primary', title: 'Rendez-vous test', start: '2026-12-21T09:00:00Z', end: '2026-12-21T10:00:00Z', reminder: 10, messageId: '__smoke__:test' });
+        const eventRequest = JSON.parse(requests.at(-1).options.body);
+        if (!calendars[0]?.writable || events[0]?.messageId !== '__smoke__:test' || created.id !== 'event-test' ||
+            eventRequest.reminders.overrides[0].minutes !== 10 || eventRequest.extendedProperties.private.monmailMessageId !== '__smoke__:test') throw new Error('Échec du calendrier Google.');
+        const firstSync = await syncGoogleContacts(false);
+        const secondSync = await syncGoogleContacts(false);
+        if (firstSync.imported !== 1 || secondSync.imported !== 0 || listContacts().length !== 1) throw new Error('Échec de la synchronisation sans doublons.');
+        saveContact({ ...listContacts()[0], phone: '0304050607' });
+        if ((await syncGoogleContacts(true)).uploaded !== 1 || remotePeople[0].phoneNumbers[0].value !== '0304050607') throw new Error('Échec de la mise à jour des contacts Google.');
+        remotePeople[0].names[0].displayName = 'Contact Google modifié';
+        if ((await syncGoogleContacts(false)).updated !== 1 || listContacts()[0].name !== 'Contact Google modifié') throw new Error('Échec de la récupération des modifications Google.');
+        const localContact = saveContact({ name: 'Contact local', email: 'local-contact@example.test' });
+        if ((await syncGoogleContacts(true)).uploaded !== 1) throw new Error('Échec de la synchronisation vers Google.');
+        deleteContact(localContact.id);
+        deleteContact(listContacts()[0].id);
+      } finally {
+        global.fetch = originalFetch;
+        googleDisconnect();
+        await saveTranslationKey('');
+      }
       const localFolder = createLocalFolder('Archives test');
+      setLocalFolderColor(localFolder.id, 'pink');
+      if (listLocalFolders().find((folder) => folder.id === localFolder.id)?.color !== 'pink') {
+        throw new Error('Échec de la couleur rose des dossiers locaux.');
+      }
+      setLocalFolderColor(localFolder.id, 'cyan');
+      if (listLocalFolders().find((folder) => folder.id === localFolder.id)?.color !== 'cyan') {
+        throw new Error('Échec de la couleur turquoise des dossiers locaux.');
+      }
       setLocalFolderColor(localFolder.id, 'purple');
       const localCopy = copyMessageToLocal('__smoke__:test', localFolder.id);
+      const transferSample = getTransferMessage(localCopy.id);
+      const transferSource = await simpleParser(transferSample.raw);
+      if (transferSource.subject !== 'Test' || transferSource.attachments.length !== 2) throw new Error('Échec de la reconstruction du message pour le transfert.');
       if (
         listMessages('__local__', `local:${localFolder.id}`).length !== 1 ||
         listLocalFolders().find((folder) => folder.id === localFolder.id)?.color !== 'purple' ||
@@ -989,9 +1364,14 @@ app.whenReady().then(async () => {
       const { ImapFlow } = require('imapflow');
       const remainingUids = new Set(Array.from({ length: 501 }, (_, index) => index + 1));
       const deletedBatches = [];
+      let appendedMessage;
       const mockMethods = {
         async connect() {},
         async logout() {},
+        async append(folder, raw, flags) {
+          appendedMessage = { folder, raw: Buffer.from(raw), flags };
+          return { uid: 42 };
+        },
         async list() { return [{ path: 'Trash', specialUse: '\\Trash' }]; },
         async getMailboxLock(folder) {
           if (folder !== 'Trash') throw new Error('Mauvais dossier IMAP.');
@@ -1010,6 +1390,12 @@ app.whenReady().then(async () => {
       const testAccount = await getAccountWithPassword(smokeAccount.id);
       try {
         Object.assign(ImapFlow.prototype, mockMethods);
+        const transfer = transferSample;
+        const appender = await openRemoteAppender(testAccount);
+        try { await appender.append('INBOX', transfer); }
+        finally { await appender.close(); }
+        if (appendedMessage?.folder !== 'INBOX' || !appendedMessage.raw.equals(transfer.raw) ||
+            appendedMessage.flags.includes('\\Seen') !== transfer.isRead) throw new Error('Échec du transfert IMAP simulé.');
         let wrongFolderRejected = false;
         try { await emptyRemoteTrash(testAccount, 'INBOX'); } catch { wrongFolderRejected = true; }
         const emptied = await emptyRemoteTrash(testAccount, 'Trash');
@@ -1090,6 +1476,31 @@ app.whenReady().then(async () => {
       fs.mkdirSync(smokeAppearanceDirectory, { recursive: true });
       fs.writeFileSync(path.join(smokeAppearanceDirectory, 'background.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
       saveSettings({ autoSyncMinutes: 5, notificationsEnabled: false, fontSize: 14, interfaceSkin: 'graphite', interfaceColor: '#d04f85', cornerRadius: 22, backgroundImage: 'background.png', backgroundDim: 35, minimizeToTray: true, groupConversations: false, toolbarShortcuts: ['compose', 'sent', 'contacts'], autoUpdateEnabled: false });
+      const legacySettings = { ...getSettings(), interfaceSkin: 'steel' };
+      delete legacySettings.interfaceLayout;
+      fs.writeFileSync(path.join(app.getPath('userData'), 'settings.json'), JSON.stringify(legacySettings), 'utf8');
+      if (getSettings().interfaceLayout !== 'compact') throw new Error('Échec de la migration de la disposition Bleu acier.');
+      const compactGraphite = saveSettings({ interfaceSkin: 'graphite' });
+      if (compactGraphite.interfaceLayout !== 'compact' || compactGraphite.interfaceSkin !== 'graphite') {
+        throw new Error('Échec de la sauvegarde indépendante de la palette.');
+      }
+      const standardSteel = saveSettings({ interfaceLayout: 'standard', interfaceSkin: 'steel' });
+      if (standardSteel.interfaceLayout !== 'standard' || standardSteel.interfaceSkin !== 'steel') {
+        throw new Error('Échec de la sauvegarde indépendante de la disposition.');
+      }
+      saveSettings({ interfaceSkin: 'graphite' });
+      fs.writeFileSync(path.join(app.getPath('userData'), 'folder-colors-preset.json'), JSON.stringify({
+        id: 'smoke-palette',
+        requiredRoots: ['Groupe test', 'Projets test'],
+        rules: [
+          { path: [], color: 'green' },
+          { path: ['Groupe test'], color: 'blue', descendants: true },
+          { path: ['Groupe test', 'Sous groupe'], color: 'pink', descendants: true },
+          { path: ['Projets test'], color: 'gray' },
+          { path: ['Autre'], color: 'navy' }
+        ]
+      }), 'utf8');
+      if (getFolderColorPreset()?.id !== 'smoke-palette') throw new Error('Échec du chargement de la palette locale.');
       const externalEmlPath = path.join(getLocalFolderPath(migrationFolder.id), 'message-externe.eml');
       fs.writeFileSync(
         externalEmlPath,
@@ -1125,6 +1536,7 @@ app.whenReady().then(async () => {
         !fs.existsSync(path.join(smokeBackup.path, 'manifest.json')) ||
         !fs.existsSync(path.join(smokeBackup.path, 'donnees', 'messages.sqlite')) ||
         !fs.existsSync(path.join(smokeBackup.path, 'profil', 'appearance', 'background.png')) ||
+        !fs.existsSync(path.join(smokeBackup.path, 'profil', 'folder-colors-preset.json')) ||
         !fs.existsSync(path.join(smokeBackup.path, 'profil', 'todos.json')) ||
         !fs.existsSync(path.join(smokeBackup.path, 'profil', 'TODO.md'))
       ) throw new Error('Échec de la sauvegarde complète.');
@@ -1166,6 +1578,13 @@ app.whenReady().then(async () => {
     return { deleted: true, removedMessages };
   });
   ipcMain.handle('contacts:list', () => listContacts());
+  ipcMain.handle('google:state', () => googleState());
+  ipcMain.handle('google:connect', (_event, values) => googleConnect(values));
+  ipcMain.handle('google:disconnect', () => googleDisconnect());
+  ipcMain.handle('google:calendars', () => listCalendars());
+  ipcMain.handle('google:events', (_event, calendarId, from, to) => listCalendarEvents(calendarId, from, to));
+  ipcMain.handle('google:create-event', (_event, values) => createCalendarEvent(values));
+  ipcMain.handle('google:sync-contacts', (_event, upload) => syncGoogleContacts(upload === true));
   ipcMain.handle('contacts:save', (_event, contact) => saveContact(contact));
   ipcMain.handle('contacts:delete', (_event, contactId) => deleteContact(contactId));
   ipcMain.handle('contact-groups:list', () => listContactGroups());
@@ -1265,6 +1684,7 @@ app.whenReady().then(async () => {
     return { opened: true };
   });
   ipcMain.handle('composer:save-signature', (_event, accountId, html) => saveSignature(accountId, html));
+  ipcMain.handle('composer:delete-signature', (_event, accountId, signatureId) => deleteSignature(accountId, signatureId));
   ipcMain.handle('composer:save-template', (_event, template) => saveTemplate(template));
   ipcMain.handle('composer:delete-template', (_event, templateId) => deleteTemplate(templateId));
   ipcMain.handle('performance:get-startup', () => ({ ...startupMetrics }));
@@ -1494,6 +1914,67 @@ app.whenReady().then(async () => {
     const account = await getAccountWithPassword(reference.accountId);
     return copyRemoteMessage(account, reference, destination);
   });
+  ipcMain.handle('messages:transfer', async (event, ids, destination, move = false) => {
+    if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== 'string') ||
+        typeof destination?.accountId !== 'string' || typeof destination?.folder !== 'string' || !destination.folder.trim() ||
+        typeof move !== 'boolean') throw new Error('Transfert invalide.');
+    if (transferInProgress) throw new Error('Un transfert est déjà en cours.');
+    transferInProgress = true;
+    let appender;
+    try {
+      const references = [...new Set(ids)].map(getMessageReference);
+      if (references.some(ref => ref.accountId === destination.accountId && ref.folder === destination.folder)) throw new Error('Choisissez un autre dossier.');
+      const local = destination.accountId === '__local__';
+      const target = local ? null : await getAccountWithPassword(destination.accountId);
+      if (!local && target.protocol !== 'imap') throw new Error('Le compte de destination doit utiliser IMAP.');
+      if (local && !/^local:\d+$/.test(destination.folder)) throw new Error('Dossier local invalide.');
+      const sources = new Map();
+      if (move) {
+        for (const ref of references) {
+          if (ref.accountId !== '__local__' && !sources.has(ref.accountId)) sources.set(ref.accountId, await getAccountWithPassword(ref.accountId));
+        }
+        if ([...sources.values()].some(account => account.protocol !== 'imap')) throw new Error('Les messages POP3 peuvent être copiés.');
+        const confirmation = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
+          type: 'question', message: `Déplacer ${references.length} message(s) ?`,
+          detail: 'La source sera retirée après confirmation de la copie.',
+          buttons: ['Annuler', 'Déplacer'], defaultId: 0, cancelId: 0
+        });
+        if (confirmation.response !== 1) return { canceled: true, transferred: 0 };
+      }
+      let transferred = 0;
+      let copiedOnly = 0;
+      let error = '';
+      for (const ref of references) {
+        let copied = false;
+        try {
+          if (!local && ref.accountId === destination.accountId) {
+            if (move) await moveRemoteMessage(target, ref, destination.folder);
+            else await copyRemoteMessage(target, ref, destination.folder);
+          } else {
+            if (local) copyMessageToLocal(ref.id, Number(destination.folder.slice(6)));
+            else {
+              if (!appender) appender = await openRemoteAppender(target);
+              await appender.append(destination.folder, getTransferMessage(ref.id));
+            }
+            copied = true;
+            if (move && ref.accountId !== '__local__') await deleteRemoteMessage(sources.get(ref.accountId), ref);
+          }
+          if (move) removeLocalMessage(ref.id);
+          transferred++;
+          if (!event.sender.isDestroyed()) event.sender.send('messages:transfer-progress', { transferred, total: references.length });
+        } catch (failure) {
+          if (copied && move) copiedOnly++;
+          error = failure.message;
+          break;
+        }
+      }
+      updateUnreadBadge();
+      return { transferred, copiedOnly, error };
+    } finally {
+      if (appender) await appender.close();
+      transferInProgress = false;
+    }
+  });
   ipcMain.handle('messages:delete-remote', async (_event, messageId) => {
     const reference = getMessageReference(messageId);
     if (reference.accountId === '__local__') throw new Error('Ce message est une copie locale.');
@@ -1609,6 +2090,33 @@ app.whenReady().then(async () => {
     if (error) throw new Error(`Windows ne peut pas ouvrir ce fichier : ${error}`);
     return { opened: true, path: filePath };
   });
+  ipcMain.handle('attachments:preview-pdf', async (event, messageId, attachmentIndex) => {
+    const attachment = getAttachment(messageId, attachmentIndex);
+    if (!Buffer.from(attachment.content).subarray(0, 1024).includes(Buffer.from('%PDF-'))) {
+      throw new Error('Cette pièce jointe n’est pas un PDF valide.');
+    }
+    const directory = fs.mkdtempSync(path.join(app.getPath('temp'), 'monmail-pdf-'));
+    const safeName = safeAttachmentFilename(attachment.filename);
+    const filename = path.join(directory, /\.pdf$/i.test(safeName) ? safeName : `${safeName}.pdf`);
+    fs.writeFileSync(filename, attachment.content);
+    const preview = new BrowserWindow({
+      parent: BrowserWindow.fromWebContents(event.sender) || undefined,
+      show: !isSmokeTest,
+      width: 900, height: 760, title: safeAttachmentFilename(attachment.filename),
+      autoHideMenuBar: true,
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, plugins: true, partition: 'monmail-pdf-preview' }
+    });
+    preview.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    preview.webContents.on('will-navigate', navigation => navigation.preventDefault());
+    preview.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    preview.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_details, callback) => callback({ cancel: true }));
+    preview.once('closed', () => {
+      try { fs.unlinkSync(filename); fs.rmdirSync(directory); } catch { /* Le lecteur peut encore libérer le fichier. */ }
+    });
+    try { await preview.loadFile(filename); }
+    catch (error) { if (!preview.isDestroyed()) preview.destroy(); throw error; }
+    return { opened: true };
+  });
   ipcMain.handle('notifications:show', (_event, title, body) => {
     if (!Notification.isSupported()) return { shown: false };
     const notification = new Notification({
@@ -1631,6 +2139,9 @@ app.whenReady().then(async () => {
     event.sender[command]();
     return { executed: true };
   });
+  ipcMain.handle('language:grammar', (_event, text) => checkGrammar(text, getSettings().grammarEndpoint));
+  ipcMain.handle('language:translate', (_event, text, target) => translateText(text, target, getSettings().translationEndpoint));
+  ipcMain.handle('language:save-key', (_event, value) => saveTranslationKey(value, getSettings().translationEndpoint));
   ipcMain.handle('settings:get', () => settingsForRenderer());
   ipcMain.handle('app:version', () => app.getVersion());
   ipcMain.handle('backup:create', async (event) => {
@@ -1695,6 +2206,7 @@ app.whenReady().then(async () => {
       autoSyncMinutes: values.autoSyncMinutes,
       notificationsEnabled: values.notificationsEnabled,
       fontSize: values.fontSize,
+      interfaceLayout: values.interfaceLayout,
       interfaceSkin: values.interfaceSkin,
       interfaceColor: values.interfaceColor,
       cornerRadius: values.cornerRadius,
@@ -1702,6 +2214,8 @@ app.whenReady().then(async () => {
       backgroundDim: values.backgroundDim,
       minimizeToTray: values.minimizeToTray,
       groupConversations: values.groupConversations,
+      grammarEndpoint: values.grammarEndpoint,
+      translationEndpoint: values.translationEndpoint,
       toolbarShortcuts: values.toolbarShortcuts,
       autoUpdateEnabled: values.autoUpdateEnabled,
       dataDirectory: migration.dataDirectory || current.dataDirectory

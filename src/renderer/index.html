@@ -9,7 +9,16 @@
   </head>
   <body>
     <div class="app-shell">
-      <aside class="local-sidebar">
+      <nav class="steel-navigation" aria-label="Navigation principale">
+        <button type="button" class="steel-nav-current" data-steel-action="mail" aria-current="page">✉ Mail</button>
+        <button type="button" data-steel-action="contacts">♙ Carnet d’adresses</button>
+        <button type="button" data-steel-action="calendar">▦ Calendrier</button>
+        <button type="button" data-steel-action="local" aria-controls="local-sidebar-panel" aria-expanded="false">📁 Dossiers locaux</button>
+        <button type="button" data-steel-action="todo">☑ TODO</button>
+        <button type="button" data-steel-action="ideas">💡 Idées</button>
+        <button type="button" data-steel-action="settings">⚙ Préférences</button>
+      </nav>
+      <aside id="local-sidebar-panel" class="local-sidebar">
         <div class="local-sidebar-header">
           <div class="local-sidebar-title"><div class="local-sidebar-heading">Stockage local</div><div id="local-sidebar-account" class="local-sidebar-account">Aucun compte</div></div>
           <button id="toggle-local-sidebar" class="local-sidebar-toggle" type="button" aria-expanded="true" title="Réduire le stockage local"><span aria-hidden="true">‹</span></button>
@@ -25,8 +34,10 @@
         <button id="todo-button" class="settings-button todo-button sidebar-labeled-action" type="button" title="TODO" aria-label="TODO" hidden><span class="sidebar-action-icon" aria-hidden="true">✓</span><span class="sidebar-action-label">TODO</span><span id="todo-count" class="todo-count">0</span></button>
         <button id="ideas-button" class="settings-button ideas-button sidebar-labeled-action" type="button" title="Boîte à idées" aria-label="Boîte à idées"><span class="sidebar-action-icon" aria-hidden="true">💡</span><span class="sidebar-action-label">Idées</span></button>
         <button id="contacts-button" class="settings-button contacts-button sidebar-labeled-action" type="button" title="Contacts" aria-label="Contacts"><span class="sidebar-action-icon" aria-hidden="true">♙</span><span class="sidebar-action-label">Contacts</span></button>
+        <button id="calendar-button" class="settings-button sidebar-labeled-action" type="button" title="Calendrier" aria-label="Calendrier"><span class="sidebar-action-icon" aria-hidden="true">▦</span><span class="sidebar-action-label">Calendrier</span></button>
         <button id="settings-button" class="settings-button sidebar-labeled-action" type="button" title="Paramètres" aria-label="Paramètres"><span class="sidebar-action-icon" aria-hidden="true">⚙</span><span class="sidebar-action-label">Paramètres</span></button>
       </aside>
+      <div id="steel-local-resizer" class="steel-row-resizer" role="separator" aria-controls="local-sidebar-panel" aria-label="Redimensionner la hauteur du stockage local" aria-orientation="horizontal" tabindex="0" title="Glisser vers le haut ou le bas — double-clic pour réinitialiser"></div>
       <div class="column-resizer app-resizer" data-column-resize="local" role="separator" aria-label="Redimensionner les dossiers locaux" aria-orientation="vertical" tabindex="0" title="Glisser pour redimensionner — double-clic pour réinitialiser"></div>
       <aside class="sidebar">
         <label class="account-switcher">Compte actif
@@ -39,6 +50,7 @@
         </div>
         <div class="accounts-title first-title">FAVORIS</div>
         <nav id="favorite-list" aria-label="Dossiers favoris"><div class="sidebar-empty">Aucun favori</div></nav>
+        <div id="steel-favorites-resizer" class="steel-row-resizer" role="separator" aria-controls="favorite-list" aria-label="Redimensionner les favoris et les dossiers du compte" aria-orientation="horizontal" tabindex="0" title="Glisser pour régler la hauteur des favoris — double-clic pour réinitialiser"></div>
         <div class="accounts-title">DOSSIERS DU COMPTE</div>
         <nav id="folder-list" class="folder-tree" aria-label="Dossiers">
           <button class="nav-item active" type="button" disabled>Boîte de réception</button>
@@ -65,8 +77,12 @@
             </label>
             <button id="sync-button" class="secondary icon-action" type="button" title="Actualiser" aria-label="Actualiser" disabled>↻</button>
             <button id="advanced-search-button" class="secondary icon-action" type="button" title="Recherche avancée" aria-label="Recherche avancée">⛭</button>
+            <button id="open-transfer" class="secondary icon-action" type="button" title="Transferts entre comptes et dossiers" aria-label="Transferts entre comptes et dossiers">⇄</button>
             <select id="search-scope" class="search-scope" aria-label="Portée de la recherche"><option value="folder">Ce dossier</option><option value="global">Tous les messages</option></select>
             <label class="search"><span>⌕</span><input id="message-search" type="search" placeholder="Rechercher dans les messages" disabled></label>
+            <label class="steel-view-layout">Affichage
+              <select id="steel-reader-layout" aria-label="Disposition de la liste et du lecteur"><option value="side">Côte à côte</option><option value="stacked">Lecture en dessous</option></select>
+            </label>
           </div>
         </header>
         <div id="bulk-actions" class="bulk-actions" hidden>
@@ -82,6 +98,8 @@
         <div id="folder-actions" class="folder-actions" hidden>
           <button id="select-folder-all" class="secondary" type="button">☑ Tout sélectionner</button>
           <button id="empty-trash" class="secondary danger-action" type="button" hidden>🗑 Vider la corbeille</button>
+          <span class="steel-list-order">Tri par date</span>
+          <span id="steel-message-count" class="steel-message-count"></span>
         </div>
         <section id="welcome" class="empty-state">
           <div class="mail-illustration">✉</div>
@@ -92,6 +110,7 @@
         <section id="mail-view" class="mail-view" hidden>
           <div id="message-list" class="message-list"></div>
           <div class="column-resizer mail-resizer" data-column-resize="messages" role="separator" aria-label="Redimensionner la liste des messages" aria-orientation="vertical" tabindex="0" title="Glisser pour redimensionner — double-clic pour réinitialiser"></div>
+          <div id="steel-mail-resizer" class="steel-row-resizer" role="separator" aria-controls="message-list" aria-label="Redimensionner la liste des messages et le lecteur" aria-orientation="horizontal" tabindex="0" title="Glisser pour régler la hauteur des messages et du lecteur — double-clic pour réinitialiser"></div>
           <article id="message-content" class="message-content">
             <div class="message-placeholder">Sélectionnez un message pour le lire.</div>
           </article>
@@ -239,9 +258,11 @@
                 <select id="compose-template" aria-label="Modèle de message" title="Modèle de message"><option value="">Modèles…</option></select>
                 <button id="compose-save-template" type="button" title="Enregistrer comme modèle" aria-label="Enregistrer comme modèle">▤＋</button>
                 <button id="compose-delete-template" type="button" title="Supprimer le modèle" aria-label="Supprimer le modèle">▤×</button>
+                <select id="compose-signature" aria-label="Signature" title="Choisir la signature"><option value="">Signatures…</option></select>
                 <button id="compose-insert-signature" type="button" title="Insérer la signature" aria-label="Insérer la signature">✍</button>
                 <button id="compose-edit-signature" type="button" title="Modifier la signature" aria-label="Modifier la signature">✍⚙</button>
                 <button id="compose-spellcheck" class="active" type="button" title="Vérification orthographique" aria-label="Vérification orthographique">ABC✓</button>
+                <button id="compose-grammar" type="button" title="Correction orthographique et grammaticale">Corriger</button>
                 <button type="button" data-command="removeFormat" title="Effacer la mise en forme" aria-label="Effacer la mise en forme">Tx</button>
               </div>
               <div id="compose-body-editor" class="compose-body-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Écrivez votre message…" spellcheck="true"></div>
@@ -269,10 +290,14 @@
     <dialog id="signature-dialog" class="small-dialog">
       <form id="signature-form" method="dialog">
         <div class="dialog-heading">
-          <div><h2>Signature du compte</h2><p>Cette signature est propre au compte d’envoi sélectionné.</p></div>
+          <div><h2>Signatures du compte</h2><p>Enregistrez plusieurs signatures et choisissez celle à utiliser.</p></div>
           <button id="close-signature" class="icon-button" type="button" aria-label="Fermer">×</button>
         </div>
+        <label>Signature<select id="signature-edit-select"></select></label>
+        <label>Nom<input id="signature-name" maxlength="120" required></label>
         <label>Texte de la signature<textarea id="signature-text" rows="8" maxlength="20000" placeholder="Nom, fonction, téléphone…"></textarea></label>
+        <label class="checkbox"><input id="signature-default" type="checkbox"> Utiliser automatiquement pour ce compte</label>
+        <button id="delete-signature" class="secondary" type="button">Supprimer cette signature</button>
         <p id="signature-error" class="form-error" role="alert"></p>
         <div class="dialog-actions"><button id="cancel-signature" class="icon-action" type="button" title="Annuler" aria-label="Annuler">×</button><button class="primary icon-action" type="submit" title="Enregistrer" aria-label="Enregistrer">✓</button></div>
       </form>
@@ -324,6 +349,7 @@
           <select id="contact-export-format" aria-label="Format d’export"><option value="csv">CSV</option><option value="vcf">vCard</option></select>
           <button id="export-contacts" class="secondary icon-action" type="button" title="Exporter les contacts et leurs groupes" aria-label="Exporter les contacts et leurs groupes">⇧</button>
           <button id="merge-contacts" class="secondary icon-action" type="button" title="Fusionner les contacts ayant la même adresse e-mail" aria-label="Fusionner les doublons">⧉</button>
+          <button id="google-sync-contacts" class="secondary" type="button">Google</button>
           <button id="new-contact" class="secondary icon-action" type="button" title="Nouveau contact" aria-label="Nouveau contact">♙＋</button>
         </div>
         <div class="contacts-layout">
@@ -434,34 +460,48 @@
         <div class="dialog-actions"><button id="cancel-contact-group" class="icon-action" type="button" title="Annuler" aria-label="Annuler">×</button><button class="primary icon-action" type="submit" title="Créer le groupe" aria-label="Créer le groupe">♟＋</button></div>
       </form>
     </dialog>
+    <dialog id="transfer-dialog" class="transfer-dialog">
+      <div class="transfer-panel">
+        <div class="dialog-heading"><div><h2>Transferts de messages</h2><p>Choisissez deux dossiers et glissez les messages ou utilisez les commandes de copie et de déplacement.</p></div><button id="close-transfer" class="icon-button" type="button" aria-label="Fermer">×</button></div>
+        <div class="transfer-columns">
+          <section class="transfer-side" data-transfer-side="left"><label>Compte<select class="transfer-account"></select></label><label>Dossier<select class="transfer-folder"></select></label><div class="transfer-tools"><button class="secondary transfer-refresh" type="button">Actualiser</button><button class="secondary transfer-all" type="button">Tout sélectionner</button></div><div class="transfer-list" aria-label="Messages du premier dossier"></div><div class="transfer-tools"><button class="secondary transfer-copy" type="button">Copier →</button><button class="secondary transfer-move" type="button">Déplacer →</button></div></section>
+          <section class="transfer-side" data-transfer-side="right"><label>Compte<select class="transfer-account"></select></label><label>Dossier<select class="transfer-folder"></select></label><div class="transfer-tools"><button class="secondary transfer-refresh" type="button">Actualiser</button><button class="secondary transfer-all" type="button">Tout sélectionner</button></div><div class="transfer-list" aria-label="Messages du second dossier"></div><div class="transfer-tools"><button class="secondary transfer-copy" type="button">← Copier</button><button class="secondary transfer-move" type="button">← Déplacer</button></div></section>
+        </div><p id="transfer-status" role="status"></p>
+      </div>
+    </dialog>
     <dialog id="settings-dialog" class="settings-dialog">
       <form id="settings-form" method="dialog">
         <div class="dialog-heading">
           <div><h2>Paramètres</h2><p>Réglages généraux, apparence et fonctionnement de Monmail.</p></div>
           <button id="close-settings" class="icon-button" type="button" aria-label="Fermer">×</button>
         </div>
+        <nav class="settings-tabs" role="tablist" aria-label="Catégories des paramètres">
+          <button type="button" role="tab" id="settings-tab-accounts" aria-controls="settings-panel-accounts" aria-selected="true" data-settings-tab="accounts">Comptes</button>
+          <button type="button" role="tab" id="settings-tab-appearance" aria-controls="settings-panel-appearance" aria-selected="false" tabindex="-1" data-settings-tab="appearance">Apparence</button>
+          <button type="button" role="tab" id="settings-tab-mail" aria-controls="settings-panel-mail" aria-selected="false" tabindex="-1" data-settings-tab="mail">Messagerie</button>
+          <button type="button" role="tab" id="settings-tab-backup" aria-controls="settings-panel-backup" aria-selected="false" tabindex="-1" data-settings-tab="backup">Sauvegardes</button>
+          <button type="button" role="tab" id="settings-tab-updates" aria-controls="settings-panel-updates" aria-selected="false" tabindex="-1" data-settings-tab="updates">Mises à jour</button>
+          <button type="button" role="tab" id="settings-tab-admin" aria-controls="settings-panel-admin" aria-selected="false" tabindex="-1" data-settings-tab="admin">Administration</button>
+        </nav>
         <div class="settings-fields">
+          <section id="settings-panel-accounts" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-accounts">
           <fieldset>
             <legend>Comptes de messagerie</legend>
             <div id="account-list" class="account-list settings-account-list"></div>
             <button id="add-account" class="secondary icon-action" type="button" title="Ajouter un compte" aria-label="Ajouter un compte">＋</button>
           </fieldset>
-          <label>Actualisation automatique
-            <select name="autoSyncMinutes">
-              <option value="0">Désactivée</option><option value="1">Chaque minute</option>
-              <option value="5">Toutes les 5 minutes</option><option value="15">Toutes les 15 minutes</option>
-              <option value="30">Toutes les 30 minutes</option>
-            </select>
-          </label>
-          <label>Taille générale du texte
-            <select name="fontSize">
-              <option value="13">Très petite</option><option value="14">Petite</option>
-              <option value="15">Compacte</option><option value="16">Standard</option>
-              <option value="17">Grande</option>
-            </select>
-          </label>
+          <fieldset><legend>Services Google</legend><button id="google-settings" class="secondary" type="button">Connecter Google Agenda et Contacts</button></fieldset>
+          </section>
+          <section id="settings-panel-appearance" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden>
           <fieldset class="skin-fieldset">
-            <legend>Apparence générale</legend>
+            <legend>Disposition de l’interface</legend>
+            <div class="layout-options">
+              <label class="skin-option"><input type="radio" name="interfaceLayout" value="standard"><span class="layout-preview layout-preview-standard" aria-hidden="true"><i></i><i></i><i></i><i></i></span><strong>Monmail</strong><small>Deux colonnes de dossiers séparées</small></label>
+              <label class="skin-option"><input type="radio" name="interfaceLayout" value="compact"><span class="layout-preview layout-preview-compact" aria-hidden="true"><i></i><i></i><i></i><i></i></span><strong>Compact</strong><small>Navigation par onglets et panneaux resserrés</small></label>
+            </div>
+          </fieldset>
+          <fieldset class="skin-fieldset">
+            <legend>Palette de couleurs</legend>
             <div class="skin-options">
               <label class="skin-option"><input type="radio" name="interfaceSkin" value="classic"><span class="skin-preview skin-preview-classic" aria-hidden="true"><i></i><i></i><i></i></span><strong>Classique</strong></label>
               <label class="skin-option"><input type="radio" name="interfaceSkin" value="ocean"><span class="skin-preview skin-preview-ocean" aria-hidden="true"><i></i><i></i><i></i></span><strong>Océan</strong></label>
@@ -470,11 +510,19 @@
               <label class="skin-option"><input type="radio" name="interfaceSkin" value="neon"><span class="skin-preview skin-preview-neon" aria-hidden="true"><i></i><i></i><i></i></span><strong>Néon</strong></label>
               <label class="skin-option"><input type="radio" name="interfaceSkin" value="candy"><span class="skin-preview skin-preview-candy" aria-hidden="true"><i></i><i></i><i></i></span><strong>Bonbon</strong></label>
               <label class="skin-option"><input type="radio" name="interfaceSkin" value="forest"><span class="skin-preview skin-preview-forest" aria-hidden="true"><i></i><i></i><i></i></span><strong>Forêt</strong></label>
+              <label class="skin-option"><input type="radio" name="interfaceSkin" value="steel"><span class="skin-preview skin-preview-steel" aria-hidden="true"><i></i><i></i><i></i></span><strong>Bleu acier</strong></label>
             </div>
-            <small>Le skin est prévisualisé immédiatement. La couleur principale reste personnalisable.</small>
+            <small>Chaque palette est utilisable avec les deux dispositions. La prévisualisation est immédiate.</small>
           </fieldset>
+          <label>Taille générale du texte
+            <select name="fontSize">
+              <option value="13">Très petite</option><option value="14">Petite</option>
+              <option value="15">Compacte</option><option value="16">Standard</option>
+              <option value="17">Grande</option>
+            </select>
+          </label>
           <fieldset class="appearance-customization">
-            <legend>Personnaliser le skin</legend>
+            <legend>Personnalisation</legend>
             <label>Arrondi des éléments <output id="corner-radius-value">9 px</output>
               <input name="cornerRadius" type="range" min="4" max="28" step="1" value="9">
             </label>
@@ -493,9 +541,26 @@
               <span>La couleur est prévisualisée immédiatement.</span>
             </span>
           </label>
+          </section>
+          <section id="settings-panel-mail" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-mail" hidden>
+          <label>Actualisation automatique
+            <select name="autoSyncMinutes">
+              <option value="0">Désactivée</option><option value="1">Chaque minute</option>
+              <option value="5">Toutes les 5 minutes</option><option value="15">Toutes les 15 minutes</option>
+              <option value="30">Toutes les 30 minutes</option>
+            </select>
+          </label>
           <label class="checkbox"><input name="notificationsEnabled" type="checkbox"> Afficher les notifications Windows</label>
           <label class="checkbox"><input name="minimizeToTray" type="checkbox"> Réduire dans la zone de notification Windows</label>
           <label class="checkbox"><input name="groupConversations" type="checkbox"> Regrouper les messages par conversation</label>
+          <fieldset>
+            <legend>Correction et traduction</legend>
+            <label>Service LanguageTool<input name="grammarEndpoint" type="url"></label>
+            <label>Service LibreTranslate<input name="translationEndpoint" type="url"></label>
+            <label>Clé API LibreTranslate (facultative)<input id="translation-api-key" type="password" placeholder="Saisir pour remplacer la clé enregistrée"></label>
+            <label class="checkbox"><input id="remove-translation-key" type="checkbox"> Effacer la clé API enregistrée</label>
+            <small>La correction et la traduction sont lancées à votre demande. LibreTranslate nécessite une instance accessible, locale ou HTTPS.</small>
+          </fieldset>
           <fieldset>
             <legend>Boutons au-dessus des messages</legend>
             <div class="shortcut-settings-grid">
@@ -514,29 +579,38 @@
             <button id="open-rules" class="secondary icon-action" type="button" title="Gérer le tri automatique" aria-label="Gérer le tri automatique">⚙</button>
             <small>Les règles sont appliquées après chaque relève des nouveaux messages.</small>
           </fieldset>
+          </section>
+          <section id="settings-panel-backup" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-backup" hidden>
           <fieldset>
             <legend>Sauvegarde et restauration</legend>
             <div class="backup-actions"><button id="create-backup" class="secondary icon-action" type="button" title="Créer une sauvegarde complète" aria-label="Créer une sauvegarde complète">⇩</button><button id="restore-backup" class="secondary icon-action" type="button" title="Restaurer une sauvegarde" aria-label="Restaurer une sauvegarde">⇧</button></div>
             <small>Comptes, paramètres, contacts, règles, messages et arborescence locale sont inclus. Une restauration redémarre Monmail et conserve une copie de sécurité des données remplacées.</small>
           </fieldset>
+          </section>
+          <section id="settings-panel-updates" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-updates" hidden>
           <fieldset>
             <legend>Mises à jour</legend>
             <label class="checkbox"><input name="autoUpdateEnabled" type="checkbox"> Rechercher automatiquement les mises à jour</label>
             <div class="backup-actions"><button id="check-updates" class="secondary icon-action" type="button" title="Rechercher les mises à jour" aria-label="Rechercher les mises à jour">↻</button><button id="download-update" class="secondary icon-action" type="button" title="Télécharger la mise à jour" aria-label="Télécharger la mise à jour" hidden>⇩</button><button id="install-update" class="secondary icon-action" type="button" title="Installer et redémarrer" aria-label="Installer et redémarrer" hidden>⟳</button></div>
             <small id="update-status">Source officielle : versions publiées du dépôt GitHub lhutinet/gestionmail.</small>
           </fieldset>
+          <small id="app-version" class="app-version">Monmail</small>
+          <small id="startup-performance" class="startup-performance">Mesure du démarrage indisponible.</small>
+          </section>
+          <section id="settings-panel-admin" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-admin" hidden>
           <fieldset>
             <legend>Administration de la boîte à idées</legend>
             <div class="ideas-admin-actions"><button id="ideas-admin-button" class="secondary ideas-admin-button" type="button">Connexion administrateur</button><button id="ideas-admin-password-button" class="secondary" type="button" hidden>Mot de passe admin</button></div>
             <small>La connexion permet de terminer, rouvrir ou supprimer les idées partagées. La session prend fin à la fermeture de Monmail.</small>
           </fieldset>
-          <small id="app-version" class="app-version">Monmail</small>
-          <small id="startup-performance" class="startup-performance">Mesure du démarrage indisponible.</small>
+          </section>
         </div>
         <p id="settings-error" class="form-error" role="alert"></p>
         <div class="dialog-actions"><button id="cancel-settings" class="icon-action" type="button" title="Annuler" aria-label="Annuler">×</button><button id="save-settings" class="primary icon-action" type="submit" title="Enregistrer les paramètres" aria-label="Enregistrer les paramètres">✓</button></div>
       </form>
     </dialog>
+    <script src="language-tools.js"></script>
+    <script src="google-tools.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -8,7 +8,7 @@ Monmail est une application de bureau Electron pour Windows. Elle utilise une ar
 2. le preload expose une API IPC limitée ;
 3. le renderer affiche l'interface HTML/CSS et orchestre les interactions utilisateur.
 
-Les messages et métadonnées de messagerie restent locaux. La boîte à idées constitue l'unique service applicatif distant du projet : une API Node.js séparée, prévue pour un serveur OVH et reliée à PostgreSQL.
+Les messages et métadonnées de messagerie restent locaux. La boîte à idées utilise une API Node.js séparée sur OVH. Les intégrations facultatives de Google Agenda, Google Contacts, LanguageTool et LibreTranslate utilisent les API correspondantes depuis le processus principal, sur action de l'utilisateur.
 
 ## Structure réelle du projet
 
@@ -82,8 +82,11 @@ La boîte à idées utilise également cette frontière : `idea-service.js` util
 Le stockage est réparti entre plusieurs emplacements :
 
 - `%APPDATA%\GestionMail\accounts.json` : comptes, avec mots de passe et jetons chiffrés par `safeStorage` ;
-- `%APPDATA%\GestionMail\settings.json` : préférences, apparence et emplacement des données ;
+- `%APPDATA%\GestionMail\settings.json` : préférences, apparence et emplacement des données. La disposition (`interfaceLayout`) et la palette (`interfaceSkin`) sont indépendantes ; les profils et sauvegardes antérieurs au changement utilisent Compact si leur palette était Bleu acier, Monmail sinon ;
 - `%APPDATA%\GestionMail\composer.json` : signatures et modèles ;
+- `%APPDATA%\GestionMail\google-integration.json` : connexion Google, identifiants sensibles chiffrés et empreintes de synchronisation des contacts ;
+- `%APPDATA%\GestionMail\language-key.json` : clé LibreTranslate facultative chiffrée, associée à son adresse de service ;
+- `%APPDATA%\GestionMail\folder-colors-preset.json` (facultatif) : palette initiale personnelle de dossiers. La palette est validée avant exposition au renderer et sauvegardée avec le profil. Son application unique par compte initialise les couleurs sous forme de préférences locales, comme les favoris ;
 - fichiers TODO JSON et Markdown dans le dossier local choisi ou, par défaut, dans le profil ;
 - `<dataDirectory>\messages.sqlite` : base SQLite ouverte avec `node:sqlite` et journal WAL ;
 - `<dataDirectory>\Dossiers locaux` : arborescence locale et fichiers EML ;
@@ -106,6 +109,10 @@ La base SQLite contient notamment les messages, pièces jointes, dossiers locaux
 Après un envoi SMTP, le processus principal transmet au renderer les destinataires acceptés et refusés. La copie locale dans le dossier système `Envoyés` est enregistrée avec la base SQLite et le fichier EML traités comme une seule opération ; son échec est distingué de l'envoi déjà accepté afin d'éviter un renvoi accidentel. Le renderer ouvre cette copie après le succès. Monmail n'ajoute pas automatiquement une seconde copie au dossier IMAP distant, certains fournisseurs le faisant déjà eux-mêmes.
 
 Les opérations distantes de dossiers et de messages nécessitent IMAP. POP3 est limité par la nature du protocole et ne fournit pas ces capacités de classement serveur.
+
+Le transfert entre comptes et depuis les archives locales utilise la commande IMAP APPEND avec la source MIME disponible ou l'EML reconstruit. Les déplacements retirent la source après confirmation de la destination.
+
+Le lecteur PDF utilise une fenêtre Electron isolée sans preload, avec réseau HTTP/HTTPS bloqué. Le correcteur et le traducteur transmettent uniquement le texte explicitement soumis par l'utilisateur au service configuré. Google Agenda et People API utilisent une autorisation OAuth distincte de la messagerie.
 
 La mise à la corbeille et la suppression définitive groupées envoient les identifiants IMAP de chaque dossier source en une seule commande. Le cache local est actualisé pour les lots acceptés par le serveur.
 
