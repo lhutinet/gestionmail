@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('gestionMail', {
   chooseAccountLocalDirectory: (currentPath) => ipcRenderer.invoke('accounts:choose-local-directory', currentPath),
   listContacts: () => ipcRenderer.invoke('contacts:list'),
   googleState: () => ipcRenderer.invoke('google:state'),
+  googleCloud: (page) => ipcRenderer.invoke('google:cloud', page),
   googleConnect: (values) => ipcRenderer.invoke('google:connect', values),
   googleDisconnect: () => ipcRenderer.invoke('google:disconnect'),
   googleCalendars: () => ipcRenderer.invoke('google:calendars'),

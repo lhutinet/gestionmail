@@ -71,10 +71,6 @@ dialog input { width: 100%; padding: 10px 11px; border: 1px solid #b8c5d2; borde
 .language-content { display: grid; gap: 8px; }
 .language-content select, .language-content button { padding: 8px; border: 1px solid var(--skin-border); color: var(--skin-text); background: var(--skin-surface); }
 .language-result { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-.google-events { max-height: 230px; overflow: auto; }
-.google-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
-.google-month button[aria-current="date"] { border-color: var(--accent-strong); background: var(--accent-soft); color: var(--accent-ink); }
-.google-event { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid var(--skin-border); }
 .language-content form { padding: 0; gap: 8px; }
 
 /* Le skin choisi dans la fenêtre principale suit aussi les mails détachés. */

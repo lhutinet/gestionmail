@@ -334,11 +334,6 @@ small { color: #778395; font-weight: 400; }
 .language-result { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .grammar-suggestion { border: 1px solid var(--skin-border); padding: 8px; border-radius: var(--ui-radius); }
 .grammar-suggestion button { margin: 3px; }
-.google-events { max-height: 230px; overflow: auto; }
-.google-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
-.google-month button { padding: 5px; }
-.google-month button[aria-current="date"] { border-color: var(--accent-strong); background: var(--accent-soft); color: var(--accent-ink); }
-.google-event { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid var(--skin-border); }
 .language-content form { display: grid; gap: 8px; }
 #transfer-status { margin: 0; color: var(--skin-text-muted); }
 .storage-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }

@@ -82,9 +82,13 @@ Pour la traduction, configurez une instance LibreTranslate compatible, par défa
 
 ## Google Agenda et Contacts
 
-Activez Google Calendar API et People API dans un projet Google Cloud, créez un client OAuth de type application de bureau et configurez son écran de consentement. Dans Paramètres > Comptes > Services Google, saisissez l'identifiant et le secret du client, puis autorisez l'accès depuis le navigateur.
+Ouvrez Google Agenda ou Google Contacts dans Monmail. Pour la première connexion, cliquez sur « Comment obtenir le fichier JSON ? ». Dans Google Cloud, activez Google Calendar API pour Agenda et People API pour Contacts selon vos besoins. Configurez le consentement, créez un client OAuth de type « Application de bureau » et téléchargez son fichier JSON. Gardez-le confidentiel.
 
-Le calendrier permet de consulter les événements du mois, de créer un rendez-vous avec rappel et de l'associer à un mail. Dans le carnet d'adresses, le bouton Google permet de récupérer les contacts compatibles avec les adresses e-mail Monmail ou de synchroniser les nouveautés et modifications dans les deux sens. Les conflits et suppressions sont conservés pour décision manuelle, ainsi que les contacts locaux sans équivalent Google. Les jetons sont chiffrés sur le poste.
+Cliquez sur « Importer le fichier JSON et continuer », puis autorisez les services choisis dans le navigateur. La saisie manuelle reste disponible. Dans Paramètres > Comptes > Services Google, vous pouvez renouveler la connexion sans ressaisir les identifiants. Une déconnexion explicite efface la configuration Google locale.
+
+Dans la vue « Mois », cliquez sur une case libre pour créer un rendez-vous avec rappel, ou sur un événement pour consulter ses horaires et ouvrir le mail associé. Le mini-calendrier permet de sélectionner un jour. Les flèches changent de mois et « Aujourd’hui » ramène à la date courante. La vue « Planning » regroupe les rendez-vous par jour. Depuis un mail, le bouton « Rendez-vous » reprend son sujet dans le formulaire.
+
+Dans le carnet d'adresses, le bouton Google permet de récupérer les contacts compatibles avec les adresses e-mail Monmail ou de synchroniser les nouveautés et modifications dans les deux sens. Les conflits et suppressions sont conservés pour décision manuelle, ainsi que les contacts locaux sans équivalent Google. Les jetons sont chiffrés sur le poste.
 
 ## Mises à jour
 

@@ -31,7 +31,7 @@ const { deleteSignature, deleteTemplate, getComposerData, saveSignature, saveTem
 const { applyPendingRestore, createBackup, scheduleRestore } = require('./backup-store');
 const { authorizeOAuth } = require('./oauth-service');
 const { checkGrammar, saveTranslationKey, translateText } = require('./language-service');
-const { googleState, googleConnect, googleDisconnect, listCalendars, listCalendarEvents, createCalendarEvent, syncGoogleContacts } = require('./google-service');
+const { googleState, googleConnect, googleDisconnect, readGoogleClient, listCalendars, listCalendarEvents, createCalendarEvent, syncGoogleContacts } = require('./google-service');
 const {
   openRemoteAppender, applyRemoteMessageBatch, copyRemoteMessage, createRemoteFolder, deleteRemoteFolder, deleteRemoteMessage, emptyRemoteTrash, listFolders, moveRemoteMessage, renameRemoteFolder, sendMessage, setRemoteReadState,
   syncAccount, testConfiguration
@@ -881,6 +881,42 @@ function createWindow() {
         const previewed = await window.webContents.executeJavaScript(`window.gestionMail.previewPdf('${pdfId}', 0)`);
         const previewWindow = BrowserWindow.getAllWindows().find(item => item !== window && item.webContents.getURL().endsWith('/test.pdf'));
         if (!previewed.opened || !previewWindow || !previewWindow.webContents.getLastWebPreferences().sandbox) throw new Error('Échec de l’ouverture du PDF dans Monmail.');
+        await window.webContents.executeJavaScript(`(async () => {
+          const date = day => localDateTime(new Date(new Date().getFullYear(), new Date().getMonth(), day)).slice(0, 10);
+          await showCalendar({ subject: 'Projet test' }, {
+            googleCalendars: async () => [{ id: 'test', name: 'Personnel', writable: true }],
+            googleEvents: async () => [
+              { title: 'Congés', start: date(3), end: date(6) },
+              { title: 'Réunion équipe', start: date(8) + 'T09:00:00', end: date(8) + 'T10:00:00' },
+              { title: 'Déjeuner', start: date(8) + 'T12:30:00' },
+              { title: 'Dentiste', start: date(16) + 'T15:00:00' },
+              { title: 'Anniversaire', start: date(22), end: date(23) }
+            ]
+          });
+          const agenda = document.querySelector('.agenda[open]');
+          const board = agenda.querySelector('.agenda-board');
+          if (board.querySelectorAll('.agenda-entry').length !== 7 || board.scrollWidth > board.clientWidth + 1 ||
+              board.querySelector('.agenda-cell').clientHeight < 50) throw new Error('Grille Agenda incorrecte.');
+        })()`);
+        if (process.argv.includes('--capture-agenda')) {
+          window.webContents.setBackgroundThrottling(false);
+          await window.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+          const preview = path.join(app.getPath('userData'), 'agenda.png');
+          fs.writeFileSync(preview, (await window.webContents.capturePage()).toPNG());
+          console.info(preview);
+        }
+        await window.webContents.executeJavaScript(`(() => {
+          const agenda = document.querySelector('.agenda[open]');
+          agenda.querySelector('.agenda-day').click();
+          const editor = document.querySelector('.agenda-popup[open]');
+          if (editor.querySelector('input').value !== 'Projet test') throw new Error('Sujet du mail absent du rendez-vous.');
+          editor.close();
+          const view = agenda.querySelector('.agenda-view');
+          view.value = 'list';
+          view.dispatchEvent(new Event('change'));
+          if (!agenda.querySelector('.agenda-list .agenda-entry')) throw new Error('Planning vide.');
+          agenda.close();
+        })()`);
         if (process.argv.includes('--capture-skin')) {
           previewWindow.webContents.setBackgroundThrottling(false);
           previewWindow.showInactive();
@@ -1156,6 +1192,16 @@ app.whenReady().then(async () => {
       try {
         const { safeStorage } = require('electron');
         const encrypted = (await safeStorage.encryptStringAsync('test-token')).toString('base64');
+        const clientFile = path.join(app.getPath('userData'), 'google-client-test.json');
+        const desktop = { client_id: 'test.apps.googleusercontent.com', client_secret: 'test-only' };
+        fs.writeFileSync(clientFile, JSON.stringify({ installed: desktop }));
+        const imported = readGoogleClient(clientFile);
+        if (imported.clientId !== desktop.client_id || imported.clientSecret !== desktop.client_secret) throw new Error('Import Google incorrect.');
+        fs.writeFileSync(clientFile, JSON.stringify({ web: desktop }));
+        let rejected = false;
+        try { readGoogleClient(clientFile); } catch { rejected = true; }
+        if (!rejected) throw new Error('Client Google web accepté à tort.');
+        fs.unlinkSync(clientFile);
         fs.writeFileSync(path.join(app.getPath('userData'), 'google-integration.json'), JSON.stringify({
           email: 'google@example.test', clientId: 'test-client', accessToken: encrypted, refreshToken: encrypted,
           expiresAt: Date.now() + 3600000, contactLinks: {}
@@ -1192,13 +1238,22 @@ app.whenReady().then(async () => {
         if (await translateText('Hello', 'fr', 'http://127.0.0.1:5000/translate') !== 'Bonjour' ||
             JSON.parse(requests.at(-1).options.body).api_key !== 'translation-test') throw new Error('Échec du service de traduction.');
         await saveTranslationKey('');
-        if (!googleState().connected || Object.keys(googleState()).some(key => /token|secret/i.test(key))) throw new Error('L’état Google expose des données inattendues.');
+        if (!googleState().calendar || !googleState().contacts || Object.keys(googleState()).some(key => /token|secret/i.test(key))) throw new Error('État Google historique incorrect.');
         const calendars = await listCalendars();
         const events = await listCalendarEvents('primary', '2026-12-01', '2027-01-01');
         const created = await createCalendarEvent({ calendarId: 'primary', title: 'Rendez-vous test', start: '2026-12-21T09:00:00Z', end: '2026-12-21T10:00:00Z', reminder: 10, messageId: '__smoke__:test' });
         const eventRequest = JSON.parse(requests.at(-1).options.body);
         if (!calendars[0]?.writable || events[0]?.messageId !== '__smoke__:test' || created.id !== 'event-test' ||
             eventRequest.reminders.overrides[0].minutes !== 10 || eventRequest.extendedProperties.private.monmailMessageId !== '__smoke__:test') throw new Error('Échec du calendrier Google.');
+        const simulatedFetch = global.fetch;
+        for (const [reason, expected] of [['SERVICE_DISABLED', 'People API est désactivée'], ['ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'Autorisation insuffisante']]) {
+          global.fetch = async () => new Response(JSON.stringify({ error: {
+            message: 'information interne', details: [{ reason }]
+          } }), { status: 403 });
+          await require('node:assert/strict').rejects(syncGoogleContacts(false),
+            error => error.message.includes(expected) && !error.message.includes('information interne'));
+        }
+        global.fetch = simulatedFetch;
         const firstSync = await syncGoogleContacts(false);
         const secondSync = await syncGoogleContacts(false);
         if (firstSync.imported !== 1 || secondSync.imported !== 0 || listContacts().length !== 1) throw new Error('Échec de la synchronisation sans doublons.');
@@ -1579,7 +1634,10 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('contacts:list', () => listContacts());
   ipcMain.handle('google:state', () => googleState());
-  ipcMain.handle('google:connect', (_event, values) => googleConnect(values));
+  ipcMain.handle('google:cloud', (_event, page) => shell.openExternal(page === 'people'
+    ? 'https://console.cloud.google.com/apis/library/people.googleapis.com'
+    : 'https://console.cloud.google.com/'));
+  ipcMain.handle('google:connect', (event, values) => googleConnect(values, BrowserWindow.fromWebContents(event.sender)));
   ipcMain.handle('google:disconnect', () => googleDisconnect());
   ipcMain.handle('google:calendars', () => listCalendars());
   ipcMain.handle('google:events', (_event, calendarId, from, to) => listCalendarEvents(calendarId, from, to));

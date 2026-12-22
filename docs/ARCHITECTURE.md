@@ -98,6 +98,8 @@ La base SQLite contient notamment les messages, pièces jointes, dossiers locaux
 
 ## Messagerie et services externes
 
+Pour Agenda et Contacts, le processus principal lit le fichier JSON OAuth de bureau choisi dans la boîte de dialogue Windows. Seuls l’identifiant et le secret du client sont utilisés. Les URL OAuth restent fixes. La connexion conserve les services demandés dans `google-integration.json` et réutilise le secret chiffré lors du renouvellement. Les connexions antérieures sans indicateurs de services sont considérées comme configurées pour les deux.
+
 `mail-service.js` orchestre :
 
 - IMAP avec `imapflow` pour dossiers, synchronisation, lecture, copie, déplacement et suppression distante ;

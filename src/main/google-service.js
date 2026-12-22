@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { app, safeStorage } = require('electron');
+const { app, dialog, safeStorage } = require('electron');
 const { authorizeOAuth } = require('./oauth-service');
 const { listContacts, saveContact } = require('./message-store');
 
@@ -27,27 +27,58 @@ async function decrypt(value) {
 }
 function googleState() {
   const connection = readConnection();
-  return { connected: Boolean(connection.refreshToken), clientId: connection.clientId || '', email: connection.email || '' };
+  const connected = Boolean(connection.refreshToken);
+  // Les anciennes connexions demandaient systématiquement les deux services.
+  return { connected, clientId: connection.clientId || '', email: connection.email || '',
+    calendar: connected && connection.calendar !== false, contacts: connected && connection.contacts !== false };
+}
+function readGoogleClient(file) {
+  let installed;
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || stat.size > 65536 || path.extname(file).toLowerCase() !== '.json') throw new Error();
+    installed = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')).installed;
+  } catch { throw new Error('Fichier illisible. Choisissez le fichier JSON téléchargé depuis Google Cloud.'); }
+  if (typeof installed?.client_id !== 'string' || !/^[\w-]+\.apps\.googleusercontent\.com$/.test(installed.client_id) ||
+      typeof installed.client_secret !== 'string' || !installed.client_secret.trim()) {
+    throw new Error('Choisissez le fichier JSON d’un client OAuth Google de type « Application de bureau » avec son secret.');
+  }
+  return { clientId: installed.client_id, clientSecret: installed.client_secret.trim() };
 }
 let connecting = false;
 let contactsSyncing = false;
-async function googleConnect(values) {
+async function googleConnect(values, owner) {
   if (connecting || contactsSyncing) throw new Error('Une opération Google est déjà en cours.');
   connecting = true;
   try {
-    const clientId = String(values?.clientId || '').trim();
-    const clientSecret = String(values?.clientSecret || '').trim();
+    const previous = readConnection();
+    const calendar = values?.calendar !== false;
+    const contacts = values?.contacts !== false;
+    if (!calendar && !contacts) throw new Error('Choisissez au moins un service Google.');
+    let clientId = String(values?.clientId || '').trim();
+    let clientSecret = String(values?.clientSecret || '').trim();
+    if (values?.importFile === true) {
+      const result = await dialog.showOpenDialog(owner, {
+        title: 'Choisir le fichier du client Google de bureau', properties: ['openFile'],
+        filters: [{ name: 'Client OAuth Google', extensions: ['json'] }]
+      });
+      if (result.canceled) return null;
+      ({ clientId, clientSecret } = readGoogleClient(result.filePaths[0]));
+    } else if (values?.reuse === true && previous.clientSecret) {
+      clientId = previous.clientId;
+      clientSecret = await decrypt(previous.clientSecret);
+    }
     if (!clientId || !clientSecret) throw new Error('Renseignez l’identifiant et le secret du client OAuth de bureau Google.');
-    const tokens = await authorizeOAuth({ provider: 'google', clientId, clientSecret }, 'workspace');
+    const tokens = await authorizeOAuth({ provider: 'google', clientId, clientSecret, calendar, contacts,
+      email: values?.reuse === true ? previous.email : '' }, 'workspace');
     const profile = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
       headers: { authorization: `Bearer ${tokens.accessToken}` }, signal: AbortSignal.timeout(30000)
     });
     if (!profile.ok) throw new Error('Impossible de vérifier le compte Google.');
     const identity = await profile.json();
     if (!identity.email) throw new Error('Le compte Google n’a pas retourné son adresse.');
-    const previous = readConnection();
     writeConnection({
-      clientId, email: identity.email, clientSecret: await encrypt(clientSecret),
+      clientId, calendar, contacts, email: identity.email, clientSecret: await encrypt(clientSecret),
       refreshToken: await encrypt(tokens.refreshToken), accessToken: await encrypt(tokens.accessToken),
       expiresAt: tokens.expiresAt,
       contactLinks: previous.email === identity.email ? previous.contactLinks || {} : {}
@@ -92,6 +123,26 @@ async function googleRequest(url, method = 'GET', body) {
     method, headers: { authorization: `Bearer ${await accessToken()}`, 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(30000)
   });
+  if (response.status === 403) {
+    const contacts = new URL(url).hostname === 'people.googleapis.com';
+    const api = contacts ? 'People API' : 'Google Calendar API';
+    const service = contacts ? 'Google Contacts' : 'Google Agenda';
+    const payload = await response.json().catch(() => null);
+    // Ne jamais transmettre le contenu brut de la réponse Google au renderer.
+    const reasons = [payload?.error?.details, payload?.error?.errors]
+      .filter(Array.isArray).flat().map(item => item?.reason);
+    if (reasons.includes('SERVICE_DISABLED') || reasons.includes('accessNotConfigured')) {
+      throw new Error(`${api} est désactivée (403). Activez-la dans le projet Google Cloud du client OAuth, puis réessayez dans quelques minutes.`);
+    }
+    if (reasons.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') || reasons.includes('insufficientPermissions')) {
+      throw new Error(`Autorisation insuffisante (403). Renouvelez la connexion Google en cochant ${service} et acceptez les accès demandés.`);
+    }
+    if (reasons.includes('rateLimitExceeded') || reasons.includes('userRateLimitExceeded') || reasons.includes('quotaExceeded')) {
+      throw new Error(`Limite de requêtes atteinte pour ${api} (403). Réessayez plus tard.`);
+    }
+    throw new Error(`Accès refusé à ${service} (403). Vérifiez que ${api} est activée dans le bon projet et que votre compte autorise cet accès.`);
+  }
+  if (response.status === 401) throw new Error('Autorisation Google invalide (401). Renouvelez la connexion Google.');
   if (!response.ok) throw new Error(`Google a refusé la requête (${response.status}). Vérifiez les autorisations et la configuration des API.`);
   return response.status === 204 ? {} : response.json();
 }
@@ -240,4 +291,4 @@ async function syncGoogleContacts(upload = false) {
   } finally { contactsSyncing = false; }
 }
 
-module.exports = { googleState, googleConnect, googleDisconnect, listCalendars, listCalendarEvents, createCalendarEvent, syncGoogleContacts };
+module.exports = { googleState, googleConnect, googleDisconnect, readGoogleClient, listCalendars, listCalendarEvents, createCalendarEvent, syncGoogleContacts };

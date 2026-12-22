@@ -27,8 +27,11 @@ async function authorizeOAuth(values, purpose = 'mail') {
   if (!clientId) throw new Error('L’identifiant client OAuth2 est obligatoire.');
   const provider = values.provider === 'microsoft' ? 'microsoft' : 'google';
   const configuration = providerConfiguration({ provider, tenant: values.tenant });
+  const services = [];
   if (purpose === 'workspace' && provider === 'google') {
-    configuration.scope = 'openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/contacts';
+    if (values.calendar) services.push('calendar.events', 'calendar.calendarlist.readonly');
+    if (values.contacts) services.push('contacts');
+    configuration.scope = 'openid email ' + services.map(name => 'https://www.googleapis.com/auth/' + name).join(' ');
   }
   const state = base64Url(crypto.randomBytes(24));
   const verifier = base64Url(crypto.randomBytes(48));
@@ -79,7 +82,14 @@ async function authorizeOAuth(values, purpose = 'mail') {
     if (purpose === 'workspace' && values.clientSecret) body.set('client_secret', String(values.clientSecret));
     const response = await fetch(configuration.tokenUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body });
     const tokens = await response.json();
+    if (services.length && tokens.error === 'invalid_client') throw new Error('Google ne reconnaît pas ce client. Importez à nouveau le fichier JSON de l’application de bureau.');
     if (!response.ok || !tokens.access_token || !tokens.refresh_token) throw new Error(tokens.error_description || 'Le fournisseur OAuth2 n’a pas retourné les jetons nécessaires.');
+    if (services.length && tokens.scope) {
+      const granted = tokens.scope.split(/\s+/);
+      if (services.some(name => !granted.includes('https://www.googleapis.com/auth/' + name))) {
+        throw new Error('Accès incomplet. Relancez la connexion et cochez les autorisations demandées dans Google.');
+      }
+    }
     return { accessToken: tokens.access_token, refreshToken: tokens.refresh_token, expiresAt: Date.now() + Number(tokens.expires_in || 3600) * 1000 };
   } finally {
     clearTimeout(timeout);
