@@ -30,6 +30,8 @@ Le 9 novembre 2026, `npm.cmd run check` et `npm.cmd run smoke` ont réussi avec 
 
 ## Travail terminé ou intégré
 
+- La version `1.0.10` ajoute le classement des envois dans les « Envoyés » du fournisseur, activable par compte IMAP. Le propriétaire a confirmé la présence de la copie chez Free et Bbox. Le smoke test simule l’acceptation SMTP, la présence d’une copie existante, le refus SMTP et l’échec du classement.
+
 - La version `1.0.9` simplifie la connexion Google par import JSON, sépare les autorisations Agenda et Contacts et ajoute les vues Mois et Planning au calendrier.
 - La TODO du 18 décembre 2026 contient trois tâches terminées et aucune tâche ouverte. Elle couvre le vidage complet de la corbeille IMAP, la sélection de tous les messages d’un dossier et la commande Répondre à tous dans les deux lecteurs. Le smoke test avec profil temporaire vérifie la suppression simulée de 501 messages, la sélection de 105 messages et la prise en compte de Reply-To, À et Cc.
 - Le compteur Windows affiche le nombre de messages non lus des boîtes de réception synchronisées. Les tests vérifient les nombres à plusieurs chiffres, l’exclusion des copies locales et de la corbeille, ainsi que la conservation de l’état lu en POP3.

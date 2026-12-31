@@ -22,6 +22,9 @@ const folderCopyProgressDetail = document.querySelector('#folder-copy-progress-d
 const saveAccountButton = document.querySelector('#save-account');
 const deleteAccountButton = document.querySelector('#delete-account');
 const statusLine = document.querySelector('#status-line');
+const sendReport = document.querySelector('#send-report');
+const sendReportText = document.querySelector('#send-report-text');
+document.querySelector('#send-report-close').addEventListener('click', () => { sendReport.hidden = true; });
 const welcome = document.querySelector('#welcome');
 const mailView = document.querySelector('#mail-view');
 const messageList = document.querySelector('#message-list');
@@ -1436,8 +1439,16 @@ function accountPayload() {
   account.protocol = accountForm.elements.protocol.value;
   account.incomingSecure = data.has('incomingSecure');
   account.outgoingSecure = data.has('outgoingSecure');
+  account.saveSentOnServer = account.protocol === 'imap' && data.has('saveSentOnServer');
   if (account.authType === 'oauth2' && pendingOAuthTokens) Object.assign(account, pendingOAuthTokens);
   return account;
+}
+
+function updateSaveSentOnServerField() {
+  const available = accountForm.elements.protocol.value === 'imap';
+  document.querySelector('#save-sent-on-server').hidden = !available;
+  document.querySelector('#save-sent-on-server-help').hidden = !available;
+  accountForm.elements.saveSentOnServer.disabled = !available;
 }
 
 function updateAccountAuthFields() {
@@ -1448,6 +1459,7 @@ function updateAccountAuthFields() {
   accountForm.elements.oauthClientId.required = oauth;
   accountForm.elements.protocol.disabled = oauth;
   if (oauth) accountForm.elements.protocol.value = 'imap';
+  updateSaveSentOnServerField();
   document.querySelector('#oauth-tenant-field').hidden = !oauth || accountForm.elements.oauthProvider.value !== 'microsoft';
 }
 
@@ -1481,6 +1493,7 @@ function openAccountDialog(account = null) {
     }
     accountForm.elements.incomingSecure.checked = Boolean(account.incomingSecure);
     accountForm.elements.outgoingSecure.checked = Boolean(account.outgoingSecure);
+    accountForm.elements.saveSentOnServer.checked = account.saveSentOnServer === true;
   }
   if (!accountForm.elements.authType.value) accountForm.elements.authType.value = 'password';
   if (!accountForm.elements.oauthProvider.value) accountForm.elements.oauthProvider.value = 'google';
@@ -4651,6 +4664,7 @@ document.querySelector('#close-dialog').addEventListener('click', () => accountD
 document.querySelector('#cancel-dialog').addEventListener('click', () => accountDialog.close());
 accountForm.elements.protocol.addEventListener('change', () => {
   accountForm.elements.incomingPort.value = accountForm.elements.protocol.value === 'pop3' ? '995' : '993';
+  updateSaveSentOnServerField();
 });
 accountForm.elements.authType.addEventListener('change', updateAccountAuthFields);
 accountForm.elements.oauthProvider.addEventListener('change', () => applyOAuthProviderDefaults(true));
@@ -5422,13 +5436,15 @@ composeForm.addEventListener('submit', async (event) => {
   }
   sendButton.disabled = true;
   composeError.textContent = 'Envoi en cours…';
+  const sendingAccountId = selectedAccountId;
+  let sendResult;
   try {
     composeForm.elements.body.value = bodyText;
     composeForm.elements.htmlBody.value = bodyHtml;
     const message = Object.fromEntries(new FormData(composeForm).entries());
     message.attachments = composeAttachments;
-    const sendResult = await window.gestionMail.sendMessage(selectedAccountId, message);
-    if (currentDraftId) await window.gestionMail.deleteDraft(currentDraftId);
+    sendResult = await window.gestionMail.sendMessage(sendingAccountId, message);
+    const sentDraftId = currentDraftId;
     currentDraftId = null;
     composeForm.reset();
     resetComposeRecipients();
@@ -5436,23 +5452,39 @@ composeForm.addEventListener('submit', async (event) => {
     composeAttachments = [];
     renderComposeAttachments();
     composeDraftStatus.textContent = '';
-    await Promise.all([loadDrafts(), loadLocalFolders()]);
     composeDialog.close();
     const acceptedCount = Array.isArray(sendResult.accepted) ? sendResult.accepted.length : 0;
     const rejected = Array.isArray(sendResult.rejected) ? sendResult.rejected : [];
-    if (sendResult.localCopy) {
+    if (sendResult.copyError) {
+      sendReportText.textContent = `Message accepté par le serveur SMTP${acceptedCount ? ` pour ${acceptedCount} destinataire${acceptedCount > 1 ? 's' : ''}` : ''}. Copie locale impossible : ${sendResult.copyError} Vérifiez la réception avant tout renvoi.`;
+    } else if (rejected.length) {
+      sendReportText.textContent = `Message accepté pour ${acceptedCount} destinataire${acceptedCount > 1 ? 's' : ''} et conservé dans « Envoyés » en local. Adresse${rejected.length > 1 ? 's' : ''} refusée${rejected.length > 1 ? 's' : ''} : ${rejected.join(', ')}.`;
+    } else {
+      sendReportText.textContent = `Message accepté par le serveur SMTP${acceptedCount ? ` pour ${acceptedCount} destinataire${acceptedCount > 1 ? 's' : ''}` : ''} et conservé dans « Envoyés » en local.`;
+    }
+    if (sendResult.serverCopyError) {
+      sendReportText.textContent += ` Copie chez le fournisseur impossible : ${sendResult.serverCopyError}`;
+    } else if (sendResult.serverCopy) {
+      sendReportText.textContent += ` Copie présente dans « ${sendResult.serverCopyFolder} » chez le fournisseur.`;
+      if (!sendResult.serverCopyCached) sendReportText.textContent += ' Actualisez ce dossier pour afficher la copie.';
+    } else if (sendResult.serverCopySkipped === 'disabled') {
+      sendReportText.textContent += ' Copie chez le fournisseur désactivée pour ce compte.';
+    } else if (sendResult.serverCopySkipped === 'pop3') {
+      sendReportText.textContent += ' Le compte POP3 conserve les envois localement.';
+    }
+    sendReport.hidden = false;
+    if (sentDraftId) await window.gestionMail.deleteDraft(sentDraftId);
+    await Promise.all([loadDrafts(), loadLocalFolders()]);
+    if (selectedAccountId !== sendingAccountId) return;
+    if (sendResult.serverCopyCached && sendResult.serverCopyFolder) {
+      await selectFolder(sendResult.serverCopyFolder);
+    } else if (sendResult.localCopy) {
       const sentFolder = localFolders.find((folder) => folder.id === Number(sendResult.localCopy.folderId));
       if (sentFolder) await selectLocalFolder(sentFolder);
     }
-    if (sendResult.copyError) {
-      statusLine.textContent = `Message accepté par le serveur SMTP${acceptedCount ? ` pour ${acceptedCount} destinataire${acceptedCount > 1 ? 's' : ''}` : ''}, mais la copie locale a échoué : ${sendResult.copyError} Ne renvoyez pas le message sans vérifier sa réception.`;
-    } else if (rejected.length) {
-      statusLine.textContent = `Message accepté pour ${acceptedCount} destinataire${acceptedCount > 1 ? 's' : ''} et conservé dans « Envoyés ». Adresse${rejected.length > 1 ? 's' : ''} refusée${rejected.length > 1 ? 's' : ''} : ${rejected.join(', ')}.`;
-    } else {
-      statusLine.textContent = `Message accepté par le serveur SMTP${acceptedCount ? ` pour ${acceptedCount} destinataire${acceptedCount > 1 ? 's' : ''}` : ''} et conservé dans « Envoyés ».`;
-    }
   } catch (error) {
-    composeError.textContent = readableError(error);
+    if (sendResult) sendReportText.textContent += ` Actualisation locale impossible : ${readableError(error)}`;
+    else composeError.textContent = readableError(error);
   } finally {
     sendButton.disabled = false;
   }

@@ -56,7 +56,7 @@ Ce document conserve les choix confirmés par le code, la configuration ou l'his
 
 **Raison** — L'acceptation SMTP et l'archivage local sont deux opérations successives. Les confondre peut faire croire à un échec d'envoi et provoquer un doublon. La copie locale reste commune aux comptes IMAP et POP3.
 
-**Alternative non retenue** — Ajouter systématiquement une copie au dossier IMAP distant `Envoyés`, car certains fournisseurs enregistrent déjà les envois SMTP et créeraient alors des doublons.
+**Copie chez le fournisseur** — Une option par compte IMAP ajoute la copie dans le dossier `Envoyés` après acceptation SMTP. Elle est désactivée par défaut pour les fournisseurs qui classent déjà les envois. Monmail recherche le Message-ID avant de déposer une copie et signale séparément un éventuel échec de classement. Quand la copie IMAP a été chargée, Monmail ouvre le dossier du fournisseur. Sinon, il ouvre la copie locale disponible.
 
 ## OAuth2 Google et Microsoft avec PKCE
 

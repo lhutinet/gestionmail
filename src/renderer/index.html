@@ -86,6 +86,10 @@
             </label>
           </div>
         </header>
+        <div id="send-report" class="send-report" hidden>
+          <span id="send-report-text" role="status"></span>
+          <button id="send-report-close" type="button" class="icon-button" aria-label="Fermer le résultat de l’envoi">×</button>
+        </div>
         <div id="bulk-actions" class="bulk-actions" hidden>
           <strong id="bulk-count">0 sélectionné</strong>
           <button id="bulk-read" class="secondary icon-action" type="button" title="Marquer comme lu" aria-label="Marquer comme lu">✉</button>
@@ -154,6 +158,8 @@
             <legend>Serveur sortant SMTP</legend>
             <div class="server-row"><label>Adresse<input name="outgoingHost" required placeholder="smtp.exemple.fr"></label><label class="port">Port<input name="outgoingPort" type="number" min="1" max="65535" value="465" required></label></div>
             <label class="checkbox"><input name="outgoingSecure" type="checkbox" checked> TLS direct — port 465 ; décocher pour STARTTLS sur le port 587</label>
+            <label id="save-sent-on-server" class="checkbox"><input name="saveSentOnServer" type="checkbox"> Conserver une copie dans le dossier Envoyés du fournisseur</label>
+            <small id="save-sent-on-server-help">À activer si votre fournisseur ne classe pas déjà les messages envoyés.</small>
           </fieldset>
           <label id="password-field" class="full">Mot de passe<input name="password" type="password" required autocomplete="current-password"><small id="password-help">Il sera chiffré avec la protection de votre session Windows.</small></label>
         </div>

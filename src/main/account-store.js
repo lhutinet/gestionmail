@@ -151,6 +151,7 @@ async function saveAccount(candidate) {
     outgoingHost: candidate.outgoingHost.trim(),
     outgoingPort: Number(candidate.outgoingPort),
     outgoingSecure: Boolean(candidate.outgoingSecure),
+    saveSentOnServer: candidate.protocol !== 'pop3' && (candidate.saveSentOnServer ?? existing?.saveSentOnServer) === true,
     username: candidate.username.trim(),
     localDirectory: path.resolve(String(candidate.localDirectory || existing?.localDirectory || defaultLocalDirectory(candidate.email))),
     authType,

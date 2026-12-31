@@ -1,25 +1,5 @@
 [
   {
-    "id": "884b9abe-e1f6-4dc7-a5bf-df01ac630deb",
-    "title": "corbeille",
-    "category": "corbeille",
-    "description": "dans la corbeille  avoir bouton vider corbeille",
-    "sourceIdeaId": "6ab8f0de-0149-4689-942a-528ad1355eab",
-    "done": true,
-    "createdAt": "2026-12-18T08:54:30.173Z",
-    "updatedAt": "2026-12-18T10:23:21.261Z"
-  },
-  {
-    "id": "3371c56c-6542-4d91-a716-4f2f146b7458",
-    "title": "selection",
-    "category": "Général",
-    "description": "permettre la possibilité de selectionner tout les mail d'un dossier",
-    "sourceIdeaId": "bc606d24-22f8-4d9d-812b-e03824ea8c92",
-    "done": true,
-    "createdAt": "2026-12-18T08:54:33.797Z",
-    "updatedAt": "2026-12-18T10:23:21.261Z"
-  },
-  {
     "id": "bc8b1358-f3a3-4d09-9f3c-053f0e85d3f2",
     "title": "dans mail",
     "category": "reponse mail",
@@ -98,5 +78,15 @@
     "done": true,
     "createdAt": "2026-12-20T10:13:38.828Z",
     "updatedAt": "2026-12-20T10:36:19.089Z"
+  },
+  {
+    "id": "dfa45cc5-005e-4026-b46c-6d066bd65243",
+    "title": "mail envoyé",
+    "category": "Général",
+    "description": "pourquoi un mail envoyé n'est pas dans le dossier envoyer du fournisseur",
+    "sourceIdeaId": "090a6ee5-74b6-4f4b-b6b8-3539581a2fc5",
+    "done": true,
+    "createdAt": "2026-12-31T10:00:51.463Z",
+    "updatedAt": "2026-12-31T10:37:54.727Z"
   }
 ]

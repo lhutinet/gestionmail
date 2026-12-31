@@ -98,6 +98,28 @@ async function listFolders(account) {
   }
 }
 
+function imapRemoteId(folder, uid) {
+  return folder.toUpperCase() === 'INBOX' ? `imap-${uid}` : `imap-${folder}-${uid}`;
+}
+
+async function storeImapMessage(account, folder, item) {
+  const parsed = await simpleParser(item.source);
+  storeMessage({
+    accountId: account.id,
+    folder,
+    remoteId: imapRemoteId(folder, item.uid),
+    subject: parsed.subject,
+    from: parsed.from,
+    to: parsed.to,
+    date: parsed.date || item.internalDate,
+    text: parsed.text,
+    html: parsed.html,
+    attachments: parsed.attachments,
+    raw: item.source,
+    isRead: item.flags?.has('\\Seen')
+  });
+}
+
 async function syncImap(account, folder, fetchAll = false) {
   const client = imapClient(account);
   await client.connect();
@@ -107,8 +129,7 @@ async function syncImap(account, folder, fetchAll = false) {
     lock = await client.getMailboxLock(folder);
     const total = client.mailbox.exists;
     const serverUids = await client.search({ all: true }, { uid: true });
-    const remoteId = (uid) => folder.toUpperCase() === 'INBOX' ? `imap-${uid}` : `imap-${folder}-${uid}`;
-    const activeRemoteIds = Array.isArray(serverUids) ? serverUids.map(remoteId) : null;
+    const activeRemoteIds = Array.isArray(serverUids) ? serverUids.map(uid => imapRemoteId(folder, uid)) : null;
     if (!total) {
       const reconciliation = activeRemoteIds ? reconcileRemoteFolderMessages(account.id, folder, activeRemoteIds) : { removed: 0 };
       return { imported: 0, total: 0, removed: reconciliation.removed };
@@ -120,21 +141,7 @@ async function syncImap(account, folder, fetchAll = false) {
       internalDate: true,
       source: true
     })) {
-      const parsed = await simpleParser(item.source);
-      storeMessage({
-        accountId: account.id,
-        folder,
-        remoteId: remoteId(item.uid),
-        subject: parsed.subject,
-        from: parsed.from,
-        to: parsed.to,
-        date: parsed.date || item.internalDate,
-        text: parsed.text,
-        html: parsed.html,
-        attachments: parsed.attachments,
-        raw: item.source,
-        isRead: item.flags?.has('\\Seen')
-      });
+      await storeImapMessage(account, folder, item);
       imported += 1;
     }
     const reconciliation = activeRemoteIds ? reconcileRemoteFolderMessages(account.id, folder, activeRemoteIds) : { removed: 0 };
@@ -357,6 +364,62 @@ async function deleteRemoteFolder(account, folderPath) {
   }
 }
 
+async function saveSentCopy(account, messageId, raw) {
+  const client = imapClient(account);
+  let step = 'Connexion IMAP';
+  let connected = false;
+  let lock;
+  try {
+    await client.connect();
+    connected = true;
+    step = 'Liste des dossiers IMAP';
+    const selectable = (await client.list()).filter(folder => !folder.flags?.has('\\Noselect'));
+    const designated = selectable.filter(folder => folder.specialUse === '\\Sent');
+    const candidates = designated.length ? designated : selectable.filter(folder =>
+      /^(sent|sent items|sent messages|envoy[ée]s|messages envoy[ée]s|[ée]l[ée]ments envoy[ée]s)$/i.test(folder.name || folder.path));
+    if (candidates.length !== 1) throw new Error('Dossier Envoyés IMAP introuvable ou ambigu.');
+    const folder = candidates[0].path;
+    step = `Ouverture de « ${folder} »`;
+    lock = await client.getMailboxLock(folder);
+    step = `Recherche du message dans « ${folder} »`;
+    const matches = await client.search({ header: { 'Message-ID': messageId } }, { uid: true });
+    if (!Array.isArray(matches)) throw new Error('Impossible de vérifier si le message est déjà dans les Envoyés.');
+    const result = { serverCopy: matches.length ? 'existing' : 'saved', serverCopyFolder: folder };
+    let uid = matches.at(-1);
+    if (!uid) {
+      step = `Copie dans « ${folder} »`;
+      const appended = await client.append(folder, raw, ['\\Seen']);
+      if (!appended) throw new Error('Le fournisseur n’a pas confirmé le classement.');
+      uid = appended.uid;
+    }
+    // Une erreur de rafraîchissement ne remet pas en cause la copie déjà confirmée.
+    try {
+      if (!uid) {
+        const refreshed = await client.search({ header: { 'Message-ID': messageId } }, { uid: true });
+        if (Array.isArray(refreshed)) uid = refreshed.at(-1);
+      }
+      if (uid) {
+        const item = await client.fetchOne(uid, { uid: true, source: true, flags: true, internalDate: true }, { uid: true });
+        if (item?.source) {
+          await storeImapMessage(account, folder, item);
+          result.serverCopyCached = true;
+        }
+      }
+    } catch (error) {
+      console.warn('Copie IMAP confirmée, actualisation du cache impossible.', error.code || '');
+    }
+    return result;
+  } catch (error) {
+    const response = typeof error.responseText === 'string'
+      ? error.responseText.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 240)
+      : '';
+    throw new Error(`${step} — ${response || error.message || 'Erreur IMAP inconnue.'}`);
+  } finally {
+    if (lock) lock.release();
+    if (connected) await client.logout().catch(() => undefined);
+  }
+}
+
 async function sendMessage(account, message) {
   if (!String(message.to || '').trim()) throw new Error('Le destinataire est obligatoire.');
   const attachments = [];
@@ -392,7 +455,7 @@ async function sendMessage(account, message) {
     disallowedTagsMode: 'discard'
   });
   try {
-    const result = await transport.sendMail({
+    const mail = {
       from: { name: account.name, address: account.email },
       to: String(message.to).trim(),
       cc: String(message.cc || '').trim() || undefined,
@@ -400,11 +463,25 @@ async function sendMessage(account, message) {
       text: String(message.body || ''),
       html: html || undefined,
       attachments
-    });
+    };
+    const mime = account.protocol === 'imap' && account.saveSentOnServer === true
+      ? await nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' }).sendMail(mail)
+      : null;
+    const result = await transport.sendMail(mime ? { raw: mime.message, envelope: mime.envelope, messageId: mime.messageId } : mail);
     const accepted = (Array.isArray(result.accepted) ? result.accepted : []).map((address) => String(address));
     const rejected = (Array.isArray(result.rejected) ? result.rejected : []).map((address) => String(address));
     if (!accepted.length) throw new Error('Le serveur SMTP n’a accepté aucun destinataire.');
-    return { messageId: String(result.messageId || ''), accepted, rejected };
+    const outcome = { messageId: String(mime?.messageId || result.messageId || ''), accepted, rejected };
+    if (mime) {
+      try {
+        Object.assign(outcome, await saveSentCopy(account, mime.messageId, mime.message));
+      } catch (error) {
+        outcome.serverCopyError = String(error.message || 'Erreur IMAP inconnue.');
+      }
+    } else {
+      outcome.serverCopySkipped = account.protocol === 'imap' ? 'disabled' : 'pop3';
+    }
+    return outcome;
   } finally {
     transport.close();
   }

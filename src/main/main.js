@@ -1393,7 +1393,7 @@ app.whenReady().then(async () => {
         username: 'test@example.test', password: 'secret-test'
       });
       const updatedAccount = await saveAccount({
-        ...smokeAccount, name: 'Compte modifié', password: ''
+        ...smokeAccount, name: 'Compte modifié', password: '', saveSentOnServer: true
       });
       if (updatedAccount.name !== 'Compte modifié' || (await getAccountWithPassword(smokeAccount.id)).password !== 'secret-test') {
         throw new Error('Échec du contrôle de modification du compte.');
@@ -1423,6 +1423,7 @@ app.whenReady().then(async () => {
       const mockMethods = {
         async connect() {},
         async logout() {},
+        async fetchOne() { return false; },
         async append(folder, raw, flags) {
           appendedMessage = { folder, raw: Buffer.from(raw), flags };
           return { uid: 42 };
@@ -1442,6 +1443,8 @@ app.whenReady().then(async () => {
         }
       };
       const originalMethods = Object.fromEntries(Object.keys(mockMethods).map((name) => [name, ImapFlow.prototype[name]]));
+      const nodemailer = require('nodemailer');
+      const createTransport = nodemailer.createTransport;
       const testAccount = await getAccountWithPassword(smokeAccount.id);
       try {
         Object.assign(ImapFlow.prototype, mockMethods);
@@ -1457,8 +1460,65 @@ app.whenReady().then(async () => {
         if (!wrongFolderRejected || emptied.deleted !== 501 || emptied.remaining !== 0 ||
             JSON.stringify(deletedBatches) !== '[500,1]' || listMessages(smokeAccount.id, 'Trash', null).length ||
             !getMessage(replyId)) throw new Error('Échec du vidage complet de la corbeille.');
+        let smtpAccepted = true;
+        let searchResult = [];
+        let appendedCount = 0;
+        let appendFailure = false;
+        let delivered;
+        let searchedMessageId;
+        nodemailer.createTransport = options => options.streamTransport ? createTransport(options) : {
+          async sendMail(mail) {
+            delivered = mail;
+            return { accepted: smtpAccepted ? ['destinataire@example.test'] : [], rejected: [] };
+          },
+          close() {}
+        };
+        Object.assign(ImapFlow.prototype, {
+          async list() { return [{ path: 'Dossiers/Envoyés', specialUse: '\\Sent' }]; },
+          async getMailboxLock(_folder, options) {
+            if (options?.readOnly) throw new Error('Dossier ouvert en lecture seule.');
+            return { release() {} };
+          },
+          async search(criteria) { searchedMessageId = criteria.header['Message-ID']; return searchResult; },
+          async fetchOne(uid, _query, options) {
+            if (uid !== 42 || !options.uid) throw new Error('La copie doit être relue avec son UID.');
+            return { uid, source: delivered.raw, flags: new Set(['\\Seen']) };
+          },
+          async append(folder, raw, flags) {
+            if (folder !== 'Dossiers/Envoyés' || !raw.equals(delivered.raw) || !flags.includes('\\Seen')) throw new Error('Copie IMAP incorrecte.');
+            if (appendFailure) throw Object.assign(new Error('Command failed'), { responseText: 'Quota dépassé' });
+            appendedCount++;
+            return { uid: 42 };
+          }
+        });
+        if (smokeAccount.saveSentOnServer || !testAccount.saveSentOnServer) throw new Error('Échec de la persistance du réglage Envoyés.');
+        const outgoing = { to: 'destinataire@example.test', subject: 'Test Envoyés', body: 'Envoi simulé' };
+        const archived = await sendMessage(testAccount, outgoing);
+        const sentMime = await simpleParser(delivered.raw);
+        if (archived.serverCopy !== 'saved' || archived.serverCopyFolder !== 'Dossiers/Envoyés' ||
+            !archived.serverCopyCached || listMessages(testAccount.id, 'Dossiers/Envoyés')[0]?.subject !== outgoing.subject ||
+            searchedMessageId !== sentMime.messageId || appendedCount !== 1) throw new Error('Échec du classement ou de l’affichage chez le fournisseur.');
+        searchResult = [42];
+        if ((await sendMessage(testAccount, outgoing)).serverCopy !== 'existing' || appendedCount !== 1) throw new Error('Un message déjà présent ne doit pas être dupliqué.');
+        searchResult = false;
+        const failedCopy = await sendMessage(testAccount, outgoing);
+        if (!failedCopy.serverCopyError || failedCopy.accepted.length !== 1 || appendedCount !== 1) throw new Error('L’échec IMAP doit rester distinct de la réussite SMTP.');
+        searchResult = [];
+        appendFailure = true;
+        const refusedAppend = await sendMessage(testAccount, outgoing);
+        if (refusedAppend.serverCopyError !== 'Copie dans « Dossiers/Envoyés » — Quota dépassé' ||
+            refusedAppend.accepted.length !== 1 || appendedCount !== 1) throw new Error('Le refus de copie doit conserver le détail retourné par le serveur.');
+        appendFailure = false;
+        smtpAccepted = false;
+        searchResult = [];
+        await sendMessage(testAccount, outgoing).then(
+          () => { throw new Error('Un envoi refusé doit rester en échec.'); },
+          error => { if (!error.message.includes('aucun destinataire')) throw error; }
+        );
+        if (appendedCount !== 1) throw new Error('Un message refusé ne doit pas être classé.');
       } finally {
         Object.assign(ImapFlow.prototype, originalMethods);
+        nodemailer.createTransport = createTransport;
       }
       const sentAttachmentPath = path.join(app.getPath('userData'), 'piece-jointe-envoyee.txt');
       fs.writeFileSync(sentAttachmentPath, 'Pièce jointe envoyée', 'utf8');
