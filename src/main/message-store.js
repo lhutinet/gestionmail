@@ -223,6 +223,7 @@ function db() {
       account_id TEXT NOT NULL,
       recipients_to TEXT NOT NULL DEFAULT '',
       recipients_cc TEXT NOT NULL DEFAULT '',
+      recipients_bcc TEXT NOT NULL DEFAULT '',
       subject TEXT NOT NULL DEFAULT '',
       text_body TEXT NOT NULL DEFAULT '',
       html_body TEXT NOT NULL DEFAULT '',
@@ -237,6 +238,9 @@ function db() {
   }
   if (!columns.some((column) => column.name === 'eml_filename')) {
     database.exec('ALTER TABLE messages ADD COLUMN eml_filename TEXT');
+  }
+  if (!database.prepare('PRAGMA table_info(drafts)').all().some(column => column.name === 'recipients_bcc')) {
+    database.exec("ALTER TABLE drafts ADD COLUMN recipients_bcc TEXT NOT NULL DEFAULT ''");
   }
   const localFolderColumns = database.prepare('PRAGMA table_info(local_folders)').all();
   if (!localFolderColumns.some((column) => column.name === 'disk_name')) {
@@ -510,7 +514,7 @@ function listDrafts() {
 function getDraft(draftId) {
   const draft = db().prepare(`
     SELECT id, account_id AS accountId, recipients_to AS recipientsTo,
-           recipients_cc AS recipientsCc, subject, text_body AS textBody,
+           recipients_cc AS recipientsCc, recipients_bcc AS recipientsBcc, subject, text_body AS textBody,
            html_body AS htmlBody, attachments_json AS attachmentsJson,
            created_at AS createdAt, updated_at AS updatedAt
       FROM drafts WHERE id = ?
@@ -534,16 +538,17 @@ function saveDraft(draft) {
     .map((attachment) => ({ path: attachment.path, name: String(attachment.name || ''), size: Number(attachment.size || 0) }));
   db().prepare(`
     INSERT INTO drafts (
-      id, account_id, recipients_to, recipients_cc, subject, text_body,
+      id, account_id, recipients_to, recipients_cc, recipients_bcc, subject, text_body,
       html_body, attachments_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       account_id = excluded.account_id, recipients_to = excluded.recipients_to,
-      recipients_cc = excluded.recipients_cc, subject = excluded.subject,
+      recipients_cc = excluded.recipients_cc, recipients_bcc = excluded.recipients_bcc, subject = excluded.subject,
       text_body = excluded.text_body, html_body = excluded.html_body,
       attachments_json = excluded.attachments_json, updated_at = excluded.updated_at
   `).run(
     id, String(draft?.accountId || ''), String(draft?.to || ''), String(draft?.cc || ''),
+    String(draft?.bcc || ''),
     String(draft?.subject || ''), String(draft?.body || ''), String(draft?.htmlBody || ''),
     JSON.stringify(attachments), existing?.createdAt || now, now
   );
@@ -604,7 +609,7 @@ function storeSentMessage(account, message) {
   }
 }
 
-function getMessage(id) {
+function getMessage(id, { loadRemoteImages = false } = {}) {
   const message = db().prepare(`
     SELECT id, account_id AS accountId, folder, remote_id AS remoteId, subject, sender, recipients,
            received_at AS receivedAt, text_body AS textBody,
@@ -640,10 +645,10 @@ function getMessage(id) {
       tr: ['align', 'valign', 'bgcolor', 'style'],
       th: ['colspan', 'rowspan', 'align', 'valign', 'width', 'height', 'bgcolor', 'style'],
       td: ['colspan', 'rowspan', 'align', 'valign', 'width', 'height', 'bgcolor', 'style'],
-      img: ['src', 'data-remote-src', 'alt', 'title', 'width', 'height', 'align', 'style']
+      img: ['src', 'data-remote-src', 'referrerpolicy', 'alt', 'title', 'width', 'height', 'align', 'style']
     },
     allowedSchemes: ['http', 'https', 'mailto'],
-    allowedSchemesByTag: { img: ['data'] },
+    allowedSchemesByTag: { img: loadRemoteImages ? ['data', 'http', 'https'] : ['data'] },
     allowedStyles: {
       '*': {
         color: [/^#[0-9a-f]{3,8}$/i, /^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/i],
@@ -709,7 +714,10 @@ function getMessage(id) {
           if (source.startsWith('//')) source = `https:${source}`;
           try {
             const remote = new URL(source);
-            if (remote.protocol === 'http:' || remote.protocol === 'https:') next['data-remote-src'] = remote.href;
+            if (remote.protocol === 'http:' || remote.protocol === 'https:') {
+              next.referrerpolicy = 'no-referrer';
+              next[loadRemoteImages ? 'src' : 'data-remote-src'] = remote.href;
+            }
           } catch {
             // Les sources invalides ou locales restent bloquées.
           }
@@ -915,7 +923,7 @@ function listLocalFolders(accountId = null, accountEmail = '', accountDirectory 
   if (accountId) prepareLocalFoldersForAccount(database, accountId, accountEmail, accountDirectory);
   const where = accountId ? 'WHERE owner_account_id = ?' : '';
   return database.prepare(`
-    SELECT id, name, parent_id AS parentId, disk_name AS diskName, color,
+    SELECT id, name, parent_id AS parentId, disk_name AS diskName, color, system_type AS systemType,
            owner_account_id AS ownerAccountId, owner_email AS ownerEmail, owner_directory AS ownerDirectory,
            (SELECT COUNT(*) FROM messages
              WHERE account_id = '__local__' AND folder = 'local:' || local_folders.id) AS messageCount

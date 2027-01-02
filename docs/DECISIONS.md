@@ -52,11 +52,15 @@ Ce document conserve les choix confirmés par le code, la configuration ou l'his
 
 ## Confirmation SMTP et copie des messages envoyés
 
-**Décision** — Confirmer un envoi uniquement lorsqu'au moins un destinataire a été accepté par le serveur SMTP, signaler les destinataires refusés et ouvrir la copie locale `Envoyés`. Si cette copie échoue après l'acceptation SMTP, l'interface doit indiquer que le message peut déjà être parti et déconseiller son renvoi immédiat.
+**Décision** — Confirmer un envoi uniquement lorsqu'au moins un destinataire a été accepté par le serveur SMTP, signaler les destinataires refusés et donner accès au dossier `Envoyés` de la copie disponible. Si la copie locale échoue après l'acceptation SMTP, l'interface doit indiquer que le message peut déjà être parti et déconseiller son renvoi immédiat.
 
 **Raison** — L'acceptation SMTP et l'archivage local sont deux opérations successives. Les confondre peut faire croire à un échec d'envoi et provoquer un doublon. La copie locale reste commune aux comptes IMAP et POP3.
 
 **Copie chez le fournisseur** — Une option par compte IMAP ajoute la copie dans le dossier `Envoyés` après acceptation SMTP. Elle est désactivée par défaut pour les fournisseurs qui classent déjà les envois. Monmail recherche le Message-ID avant de déposer une copie et signale séparément un éventuel échec de classement. Quand la copie IMAP a été chargée, Monmail ouvre le dossier du fournisseur. Sinon, il ouvre la copie locale disponible.
+
+## Annulation de la mise à la corbeille IMAP
+
+L’action « Annuler » est proposée pendant quinze secondes pour les messages dont le serveur renvoie les nouveaux UID et la valeur UIDVALIDITY de la corbeille. Ces informations permettent de retrouver les messages déplacés, même si d’autres messages arrivent dans la corbeille. Une suppression définitive dans la corbeille reste soumise à confirmation.
 
 ## OAuth2 Google et Microsoft avec PKCE
 
@@ -68,7 +72,7 @@ Ce document conserve les choix confirmés par le code, la configuration ou l'his
 
 ## Assainissement du contenu des courriels
 
-**Décision** — Assainir le HTML reçu et envoyé, bloquer scripts, styles dangereux, URL non autorisées et chargement direct des images distantes.
+**Décision** — Assainir le HTML reçu et envoyé et bloquer les scripts, styles dangereux et URL non autorisées. Les deux lecteurs chargent par défaut les images distantes HTTP et HTTPS sans envoyer d’en-tête Referer. Le réglage « Afficher automatiquement les images distantes » dans l’onglet Messagerie permet de revenir à l’affichage à la demande.
 
 **Raison** — Les courriels sont des contenus non fiables affichés dans une application disposant de fonctions locales sensibles.
 

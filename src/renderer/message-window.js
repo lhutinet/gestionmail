@@ -139,7 +139,7 @@ function createAddressLine(labelText, value, selected, updateActions) {
     });
     values.append(chip);
   }
-  line.append(label, values);
+  line.append(label, previewMessageItems(values, labelText === 'De' ? 'Expéditeurs' : 'Destinataires'));
   return line;
 }
 
@@ -295,7 +295,58 @@ async function loadMessage() {
       createGroup.disabled = false;
     }
   });
-  contactActions.append(reply, replyAll, forward, addContacts, createGroup);
+  const more = document.createElement('details');
+  more.className = 'reader-more';
+  const moreLabel = document.createElement('summary');
+  moreLabel.textContent = 'Plus';
+  const moreActions = document.createElement('div');
+  moreActions.className = 'reader-more-actions';
+  moreActions.append(replyAll);
+  more.append(moreLabel, moreActions);
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.textContent = 'Supprimer';
+  const removalStatus = document.createElement('div');
+  removalStatus.setAttribute('role', 'status');
+  remove.addEventListener('click', async () => {
+    remove.disabled = true;
+    let removed = false;
+    try {
+      if (message.accountId === '__local__') {
+        if (!window.confirm('Supprimer définitivement la copie locale ?')) return;
+        await window.gestionMail.deleteLocalMessage(message.id);
+        removed = true;
+        removalStatus.textContent = 'Copie locale supprimée.';
+        return;
+      }
+      const folders = await window.gestionMail.listFolders(message.accountId);
+      const trash = folders.find(folder => folder.specialUse === '\\Trash') ||
+        folders.find(folder => /^(corbeille|trash|deleted items)$/i.test(folder.name || folder.path));
+      if (!trash) throw new Error('Aucun dossier Corbeille détecté.');
+      const permanent = message.folder === trash.path;
+      if (permanent && !window.confirm('Supprimer définitivement le mail de la Corbeille ?')) return;
+      const result = await window.gestionMail.trashRemoteMessages(message.accountId, [message.id], trash.path, permanent);
+      removed = result.processedIds.includes(message.id);
+      if (!removed) throw new Error(result.errors[0] || 'La suppression a échoué.');
+      removalStatus.textContent = permanent ? 'Mail supprimé.' : 'Mail déplacé dans la Corbeille.';
+      if (result.undoToken) {
+        const undo = document.createElement('button');
+        undo.type = 'button';
+        undo.textContent = 'Annuler';
+        undo.addEventListener('click', async () => {
+          undo.remove();
+          try {
+            const restored = await window.gestionMail.undoTrash([result.undoToken]);
+            removalStatus.textContent = restored.restored ? 'Mail restauré. Rouvrez-le depuis sa liste de messages.' : restored.errors[0];
+          } catch (error) { removalStatus.textContent = readableError(error); }
+        });
+        removalStatus.append(' ', undo);
+        setTimeout(() => undo.remove(), result.undoDuration);
+      }
+    } catch (error) { removalStatus.textContent = readableError(error); }
+    finally { remove.disabled = removed; }
+  });
+  contactActions.append(reply, forward, remove, more, addContacts, createGroup);
   const headers = document.createElement('div');
   headers.className = 'message-headers';
   const sender = createAddressLine('De', message.sender, selectedAddresses, updateActions);
@@ -312,7 +363,7 @@ async function loadMessage() {
   } else {
     body.textContent = message.textBody || 'Ce message ne contient pas de contenu affichable.';
   }
-  container.append(title, contactActions, headers);
+  container.append(title, contactActions, removalStatus, headers);
   const remoteImages = body.querySelectorAll('img[data-remote-src]');
   if (remoteImages.length) {
     const notice = document.createElement('div');
@@ -335,19 +386,21 @@ async function loadMessage() {
   }
   container.append(body);
   const translation = translationButton(message.textBody || body.innerText);
-  headers.append(translation);
-  headers.append(calendarMessageButton(message));
+  moreActions.append(translation, calendarMessageButton(message));
 
   if (message.attachments?.length) {
     const attachments = document.createElement('div');
-    attachments.className = 'received-attachments';
+    attachments.className = 'message-attachment-list';
     for (const attachment of message.attachments) {
       const item = document.createElement('div');
       item.className = 'attachment-item';
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'attachment-button';
-      button.textContent = `📎 ${attachment.filename} (${formatSize(attachment.size)})`;
+      const info = document.createElement('span');
+      info.className = 'attachment-info';
+      info.textContent = `${attachment.filename} · ${attachment.contentType || 'Fichier'} · ${formatSize(attachment.size)}`;
+      button.textContent = 'Ouvrir';
       button.title = 'Ouvrir avec l’application Windows par défaut';
       button.addEventListener('click', async () => {
         try {
@@ -359,7 +412,7 @@ async function loadMessage() {
       const save = document.createElement('button');
       save.type = 'button';
       save.className = 'attachment-save-button';
-      save.textContent = '⇩';
+      save.textContent = 'Télécharger';
       save.title = 'Enregistrer la pièce jointe dans un dossier';
       save.addEventListener('click', async () => {
         try {
@@ -372,7 +425,7 @@ async function loadMessage() {
         { label: `Ouvrir ${attachment.filename}`, action: () => button.click() },
         { label: 'Enregistrer dans Téléchargements', action: () => save.click() }
       ]));
-      item.append(button, save);
+      item.append(info, button, save);
       if (/\.pdf$/i.test(attachment.filename) || attachment.contentType === 'application/pdf') {
         const preview = document.createElement('button');
         preview.type = 'button';
@@ -386,7 +439,9 @@ async function loadMessage() {
       }
       attachments.append(item);
     }
-    headers.after(attachments);
+    const attachmentPreview = previewMessageItems(attachments, 'Pièces jointes');
+    attachmentPreview.classList.add('received-attachments');
+    title.after(attachmentPreview);
   }
   if (!message.isRead) {
     try {

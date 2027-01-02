@@ -1,92 +1,52 @@
 [
   {
-    "id": "bc8b1358-f3a3-4d09-9f3c-053f0e85d3f2",
-    "title": "dans mail",
-    "category": "reponse mail",
-    "description": "Avoir la posibilité de repondre a tous",
-    "sourceIdeaId": "9ff15b65-7868-4550-857f-5330338f8816",
-    "done": true,
-    "createdAt": "2026-12-18T08:54:34.389Z",
-    "updatedAt": "2026-12-18T10:23:21.261Z"
-  },
-  {
-    "id": "8b4231fc-aa56-4995-bd99-c4414dd0293e",
-    "title": "Correction orthographique et grammaticale",
-    "category": "Rédaction",
-    "description": "Améliorer la correction orthographique existante et ajouter la correction grammaticale en français lors de la rédaction des mails.",
+    "id": "e6667b17-951c-4293-a181-cf1dea88397a",
+    "category": "Lecture",
+    "title": "Regrouper les mails par date",
+    "description": "Séparer la liste en groupes « Aujourd’hui », « Hier » et « Cette semaine » avec des en-têtes discrets pour retrouver rapidement un message.",
     "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-12-20T10:06:37.876Z",
-    "updatedAt": "2026-12-20T10:36:19.089Z"
+    "done": false,
+    "createdAt": "2027-01-02T08:45:29.633Z",
+    "updatedAt": "2027-01-02T08:45:29.633Z"
   },
   {
-    "id": "296576f9-fd62-4109-a4ae-ef91c29c69d0",
-    "title": "Traduction des mails",
+    "id": "60511f35-8e52-4690-a8b3-2119646af35a",
+    "category": "Comptes",
+    "title": "Attribuer une couleur à chaque compte",
+    "description": "Afficher la même pastille près du compte actif et du champ « De » dans la rédaction pour identifier immédiatement l’adresse d’envoi.",
+    "sourceIdeaId": "",
+    "done": false,
+    "createdAt": "2027-01-02T08:45:29.633Z",
+    "updatedAt": "2027-01-02T08:45:29.633Z"
+  },
+  {
+    "id": "ae74c695-96d2-415a-90bb-0bf2387487b1",
     "category": "Messagerie",
-    "description": "Permettre de traduire les mails rédigés dans une langue étrangère directement depuis Monmail.",
+    "title": "Afficher les commandes utiles dès la sélection",
+    "description": "Dès qu’un mail est coché, rendre visibles les actions « Déplacer », « Marquer comme lu » et « Supprimer », avec le nombre de messages sélectionnés.",
     "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-12-20T10:06:37.876Z",
-    "updatedAt": "2026-12-20T10:36:19.089Z"
+    "done": false,
+    "createdAt": "2027-01-02T08:45:29.633Z",
+    "updatedAt": "2027-01-02T08:45:29.633Z"
   },
   {
-    "id": "573049d4-3ba7-4cfb-bbef-df0e578ef8e8",
-    "title": "Gestion de plusieurs signatures",
-    "category": "Rédaction",
-    "description": "Enregistrer plusieurs signatures par compte et choisir celle à insérer lors de la rédaction d’un mail.",
+    "id": "321289c8-a26b-4e7b-b0bc-130876825acc",
+    "category": "Navigation",
+    "title": "Rendre le glisser-déposer plus lisible",
+    "description": "Surligner le dossier de destination au survol et indiquer l’action, le nombre de mails et le nom du dossier, par exemple « Déplacer 3 mails vers Archives ».",
     "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-12-20T10:07:18.856Z",
-    "updatedAt": "2026-12-20T10:36:19.089Z"
+    "done": false,
+    "createdAt": "2027-01-02T08:45:29.633Z",
+    "updatedAt": "2027-01-02T08:45:29.633Z"
   },
   {
-    "id": "ba99278c-d99c-482a-a32a-f767f0ab9aff",
-    "title": "Prévisualisation des PDF",
-    "category": "Pièces jointes",
-    "description": "Permettre de consulter les pièces jointes PDF directement dans Monmail depuis les deux lecteurs de messages.",
+    "id": "9bf85004-b3ba-4075-84a0-2681040380a0",
+    "category": "Apparence",
+    "title": "Harmoniser les deux dispositions",
+    "description": "Harmoniser les icônes, les espacements et les états de survol pour faire ressortir les commandes principales et garder la lecture aérée dans les deux dispositions.",
     "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-12-20T10:07:41.649Z",
-    "updatedAt": "2026-12-20T10:36:19.089Z"
-  },
-  {
-    "id": "3d73f2c8-3337-40db-ac4e-d71b2113e991",
-    "title": "Calendrier et rappels avec Google Agenda",
-    "category": "Calendrier",
-    "description": "Intégrer un calendrier et des rappels associés aux mails. Connecter Google Agenda via OAuth, consulter les événements et créer un rendez-vous ou un rappel depuis un mail dans le calendrier choisi.",
-    "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-12-20T10:08:09.848Z",
-    "updatedAt": "2026-12-20T10:36:19.089Z"
-  },
-  {
-    "id": "54b8b18e-c894-47dd-ad14-78190bc1eacf",
-    "title": "Synchronisation avec Google Contacts",
-    "category": "Contacts",
-    "description": "Synchroniser le carnet d’adresses Monmail avec Google Contacts, en conservant les contacts locaux et en gérant les doublons.",
-    "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-12-20T10:10:20.547Z",
-    "updatedAt": "2026-12-20T10:36:19.089Z"
-  },
-  {
-    "id": "65819ee2-b87c-4268-b169-396ec2345848",
-    "title": "Vue de deux comptes et transfert de mails",
-    "category": "Messagerie",
-    "description": "Ouvrir deux comptes ou dossiers côte à côte. Copier ou déplacer un ou plusieurs mails entre comptes et depuis les dossiers locaux vers un dossier IMAP par glisser-déposer. Conserver les pièces jointes, les dates et les en-têtes disponibles, et ne retirer la source qu’après confirmation de la copie par le serveur.",
-    "sourceIdeaId": "",
-    "done": true,
-    "createdAt": "2026-12-20T10:13:38.828Z",
-    "updatedAt": "2026-12-20T10:36:19.089Z"
-  },
-  {
-    "id": "dfa45cc5-005e-4026-b46c-6d066bd65243",
-    "title": "mail envoyé",
-    "category": "Général",
-    "description": "pourquoi un mail envoyé n'est pas dans le dossier envoyer du fournisseur",
-    "sourceIdeaId": "090a6ee5-74b6-4f4b-b6b8-3539581a2fc5",
-    "done": true,
-    "createdAt": "2026-12-31T10:00:51.463Z",
-    "updatedAt": "2026-12-31T10:37:54.727Z"
+    "done": false,
+    "createdAt": "2027-01-02T08:45:29.633Z",
+    "updatedAt": "2027-01-02T08:45:29.633Z"
   }
 ]

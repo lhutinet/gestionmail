@@ -1,0 +1,30 @@
+.message-items-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 6px;
+  min-width: 0;
+}
+
+.message-items-preview > :first-child {
+  position: relative;
+  align-items: flex-start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.message-items-preview > [hidden], .message-items-preview > :first-child > [hidden] {
+  display: none;
+}
+
+.message-items-toggle {
+  min-width: 3.5em;
+  padding: 3px 6px;
+  border: 1px solid var(--skin-border);
+  color: var(--skin-text);
+  background: var(--skin-surface-soft);
+  font: inherit;
+  white-space: nowrap;
+}
+
+.message-attachment-list { display: flex; flex-wrap: wrap; gap: 8px; }

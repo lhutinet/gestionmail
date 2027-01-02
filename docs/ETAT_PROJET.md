@@ -12,10 +12,10 @@ Les éléments suivants sont présents dans l'implémentation et couverts totale
 - OAuth2 PKCE pour Google et Microsoft ;
 - synchronisation des messages et dossiers IMAP, récupération POP3 et envoi SMTP ;
 - stockage hors connexion dans SQLite et fichiers EML locaux ;
-- lecture texte/HTML avec assainissement, pièces jointes, réponses et transferts ;
+- lecture texte/HTML avec assainissement, affichage automatique des images distantes réglable dans Messagerie, pièces jointes, réponses et transferts ;
 - état lu/non lu, copie, déplacement, archivage et suppression distante en IMAP ;
 - recherche globale et avancée, conversations et actions groupées ;
-- confirmation d'envoi fondée sur les destinataires acceptés par SMTP, signalement des refus et ouverture automatique de la copie locale `Envoyés` ;
+- confirmation d’envoi fondée sur les destinataires acceptés par SMTP, signalement des refus et accès à la copie disponible dans les « Envoyés » du compte ou sur cet ordinateur ;
 - contacts, groupes, import/export CSV ou vCard avec conservation des appartenances aux groupes et fusion des doublons ;
 - brouillons automatiques, messages envoyés, signatures, modèles et rédaction HTML avec fenêtre déplaçable, redimensionnable et ajout de pièces jointes par glisser-déposer ;
 - règles de tri, favoris, dossiers locaux et copie d'arborescences serveur ;
@@ -30,6 +30,11 @@ Le 9 novembre 2026, `npm.cmd run check` et `npm.cmd run smoke` ont réussi avec 
 
 ## Travail terminé ou intégré
 
+- La version `1.0.11` simplifie la navigation, la rédaction et la lecture. Elle ajoute notamment le repère des pièces jointes dans la liste des mails, limite à une rangée l’aperçu des destinataires et des pièces jointes, affiche les images distantes par défaut et propose l’annulation de la mise à la corbeille IMAP lorsque le serveur le permet.
+- Les 18 tâches de simplification de la TODO du 31 décembre 2026 couvrent les dossiers essentiels du compte, les commandes de lecture et de rédaction, la recherche, la sélection, la visibilité de l’actualisation, la gestion des pièces jointes et le retour à la liste sur petite fenêtre. Les réglages techniques sont repliés sous « Options avancées ». La mise à la corbeille IMAP propose une annulation de quinze secondes lorsque le serveur fournit les références nécessaires.
+- Les dossiers essentiels donnent accès aux « Envoyés du compte ». Les envois locaux se retrouvent dans le stockage local. Une étoile jaune marque les favoris dans l’arborescence du compte, quelle que soit la palette.
+- Un trombone à droite signale les pièces jointes dans la liste des messages des deux dispositions. Une conversation repliée affiche le trombone si l’un de ses messages contient une pièce jointe.
+- Dans les deux lecteurs, les destinataires et les pièces jointes occupent au maximum une rangée par bloc à l’ouverture. Un bouton affiche les éléments restants ou replie le bloc.
 - La version `1.0.10` ajoute le classement des envois dans les « Envoyés » du fournisseur, activable par compte IMAP. Le propriétaire a confirmé la présence de la copie chez Free et Bbox. Le smoke test simule l’acceptation SMTP, la présence d’une copie existante, le refus SMTP et l’échec du classement.
 
 - La version `1.0.9` simplifie la connexion Google par import JSON, sépare les autorisations Agenda et Contacts et ajoute les vues Mois et Planning au calendrier.
@@ -45,7 +50,7 @@ Le 9 novembre 2026, `npm.cmd run check` et `npm.cmd run smoke` ont réussi avec 
 
 ## Ce qui reste à faire ou à décider
 
-Les dix tâches de `TODO.md` sont terminées au niveau de l'implémentation et des tests isolés. Les sept évolutions du 20 décembre 2026 couvrent les signatures multiples, le lecteur PDF intégré, le transfert entre comptes et dossiers locaux, la correction LanguageTool, la traduction LibreTranslate, Google Agenda et Google Contacts. Le rendu PDF a été vérifié visuellement ; les échanges IMAP et les API externes ont été simulés avec des données de test. Le propriétaire a confirmé le fonctionnement de Google Agenda et Contacts. La nouvelle grille du calendrier a été vérifiée sur des événements fictifs. L’activation de LibreTranslate reste à confirmer. Les points suivants sont des besoins de maintenance observés, pas des engagements fonctionnels confirmés :
+Les sept évolutions du 20 décembre 2026 couvrent les signatures multiples, le lecteur PDF intégré, le transfert entre comptes et dossiers locaux, la correction LanguageTool, la traduction LibreTranslate, Google Agenda et Google Contacts. Le rendu PDF a été vérifié visuellement. Les échanges IMAP et les API externes ont été simulés avec des données de test. Le propriétaire a confirmé le fonctionnement de Google Agenda et Contacts. La nouvelle grille du calendrier a été vérifiée sur des événements fictifs. L’activation de LibreTranslate reste à confirmer.
 
 - décider si une suite de tests séparée et un lint doivent compléter le smoke test monolithique ;
 - décider si les gros fichiers `main.js`, `message-store.js` et `renderer/app.js` doivent être découpés ; une telle refactorisation doit rester progressive ;

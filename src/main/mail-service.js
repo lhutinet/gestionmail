@@ -216,7 +216,7 @@ async function moveRemoteMessage(account, reference, destination) {
   return applyRemoteMessageBatch(account, [reference], destination);
 }
 
-async function applyRemoteMessageBatch(account, references, destination = null) {
+async function applyRemoteMessageBatch(account, references, destination = null, expectedUidValidity = '') {
   if (account.protocol !== 'imap') throw new Error('Cette opération nécessite un compte IMAP.');
   const folder = references[0]?.folder;
   if (!folder || references.some((reference) => reference.folder !== folder)) {
@@ -228,10 +228,19 @@ async function applyRemoteMessageBatch(account, references, destination = null) 
   let lock;
   try {
     lock = await client.getMailboxLock(folder);
+    if (expectedUidValidity && String(client.mailbox?.uidValidity) !== expectedUidValidity) {
+      throw new Error('Le dossier a changé sur le serveur. Annulation impossible.');
+    }
     if (destination !== null) {
       const moved = await client.messageMove(uidSet, destination, { uid: true });
       if (!moved) throw new Error('Le serveur a refusé le déplacement des messages.');
-      return { moved: true };
+      return {
+        moved: true,
+        uidValidity: moved.uidValidity ? String(moved.uidValidity) : '',
+        movedUids: moved.uidMap instanceof Map
+          ? references.map(reference => moved.uidMap.get(imapUid(reference))).filter(uid => Number.isSafeInteger(uid) && uid > 0)
+          : []
+      };
     }
     const deleted = await client.messageDelete(uidSet, { uid: true });
     if (!deleted) throw new Error('Le serveur a refusé la suppression définitive des messages.');
@@ -459,6 +468,7 @@ async function sendMessage(account, message) {
       from: { name: account.name, address: account.email },
       to: String(message.to).trim(),
       cc: String(message.cc || '').trim() || undefined,
+      bcc: String(message.bcc || '').trim() || undefined,
       subject: String(message.subject || '').trim() || '(Sans objet)',
       text: String(message.body || ''),
       html: html || undefined,
@@ -467,6 +477,14 @@ async function sendMessage(account, message) {
     const mime = account.protocol === 'imap' && account.saveSentOnServer === true
       ? await nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' }).sendMail(mail)
       : null;
+    if (mime) {
+      // Le transport de génération conserve Cci. Le destinataire reste dans l’enveloppe SMTP.
+      const separator = mime.message.indexOf('\r\n\r\n');
+      if (separator < 0) throw new Error('En-têtes du message MIME invalides.');
+      const headers = mime.message.subarray(0, separator + 2).toString('latin1')
+        .replace(/^Bcc:[^\r\n]*\r\n(?:[ \t][^\r\n]*\r\n)*/gim, '');
+      mime.message = Buffer.concat([Buffer.from(headers, 'latin1'), mime.message.subarray(separator + 2)]);
+    }
     const result = await transport.sendMail(mime ? { raw: mime.message, envelope: mime.envelope, messageId: mime.messageId } : mail);
     const accepted = (Array.isArray(result.accepted) ? result.accepted : []).map((address) => String(address));
     const rejected = (Array.isArray(result.rejected) ? result.rejected : []).map((address) => String(address));

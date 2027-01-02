@@ -20,6 +20,7 @@ function defaults() {
     backgroundDim: 20,
     minimizeToTray: false,
     groupConversations: true,
+    loadRemoteImages: true,
     grammarEndpoint: 'https://api.languagetool.org/v2/check',
     translationEndpoint: 'http://127.0.0.1:5000/translate',
     toolbarShortcuts: ['inbox', 'compose', 'sent'],
@@ -106,6 +107,7 @@ function saveSettings(patch) {
     groupConversations: patch.groupConversations === undefined
       ? current.groupConversations
       : Boolean(patch.groupConversations),
+    loadRemoteImages: typeof patch.loadRemoteImages === 'boolean' ? patch.loadRemoteImages : current.loadRemoteImages,
     toolbarShortcuts: patch.toolbarShortcuts === undefined
       ? current.toolbarShortcuts
       : [...new Set(Array.isArray(patch.toolbarShortcuts) ? patch.toolbarShortcuts : [])]

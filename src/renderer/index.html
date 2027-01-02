@@ -6,6 +6,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: http: https:">
     <title>Monmail</title>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="message-items-preview.css">
     <link rel="stylesheet" href="agenda.css">
   </head>
   <body>
@@ -30,7 +31,10 @@
           <progress id="folder-copy-progress-bar"></progress>
           <div class="folder-copy-progress-footer"><span id="folder-copy-progress-detail">Préparation des dossiers</span><button id="cancel-folder-copy" class="icon-action" type="button" title="Annuler la copie" aria-label="Annuler la copie">×</button></div>
         </div>
-        <nav id="local-folder-list" aria-label="Dossiers locaux"><div class="sidebar-empty">Aucun dossier local</div></nav>
+        <details id="local-folder-section" class="folder-section" open>
+          <summary>Dossiers et archives locales</summary>
+          <nav id="local-folder-list" aria-label="Dossiers locaux"><div class="sidebar-empty">Aucun dossier local</div></nav>
+        </details>
         <button id="add-local-folder" class="add-account sidebar-icon-action" type="button" title="Nouveau dossier local" aria-label="Nouveau dossier local">📁＋</button>
         <button id="todo-button" class="settings-button todo-button sidebar-labeled-action" type="button" title="TODO" aria-label="TODO" hidden><span class="sidebar-action-icon" aria-hidden="true">✓</span><span class="sidebar-action-label">TODO</span><span id="todo-count" class="todo-count">0</span></button>
         <button id="ideas-button" class="settings-button ideas-button sidebar-labeled-action" type="button" title="Boîte à idées" aria-label="Boîte à idées"><span class="sidebar-action-icon" aria-hidden="true">💡</span><span class="sidebar-action-label">Idées</span></button>
@@ -45,17 +49,19 @@
           <select id="account-selector"><option value="">Choisir un compte</option></select>
         </label>
         <button id="new-message" class="compose" type="button" title="Créer un mail" aria-label="Créer un mail" disabled>✉ Créer un mail</button>
-        <div class="mailbox-shortcuts">
-          <button id="drafts-button" class="nav-item drafts-button sidebar-icon-action" type="button" title="Brouillons" aria-label="Brouillons"><span>✎</span><strong id="draft-count">0</strong></button>
-          <button id="trash-folder-button" class="nav-item trash-folder-button sidebar-icon-action" type="button" title="Ouvrir la corbeille" aria-label="Ouvrir la corbeille" disabled>🗑</button>
-        </div>
+        <nav class="mailbox-shortcuts" aria-label="Dossiers essentiels">
+          <button id="inbox-folder-button" class="nav-item" type="button" disabled>Boîte de réception</button>
+          <button id="sent-folder-button" class="nav-item" type="button" disabled>Envoyés</button>
+          <button id="drafts-button" class="nav-item drafts-button" type="button">Brouillons <strong id="draft-count">0</strong></button>
+          <button id="trash-folder-button" class="nav-item trash-folder-button" type="button" disabled>Corbeille</button>
+        </nav>
         <div class="accounts-title first-title">FAVORIS</div>
         <nav id="favorite-list" aria-label="Dossiers favoris"><div class="sidebar-empty">Aucun favori</div></nav>
         <div id="steel-favorites-resizer" class="steel-row-resizer" role="separator" aria-controls="favorite-list" aria-label="Redimensionner les favoris et les dossiers du compte" aria-orientation="horizontal" tabindex="0" title="Glisser pour régler la hauteur des favoris — double-clic pour réinitialiser"></div>
-        <div class="accounts-title">DOSSIERS DU COMPTE</div>
-        <nav id="folder-list" class="folder-tree" aria-label="Dossiers">
-          <button class="nav-item active" type="button" disabled>Boîte de réception</button>
-        </nav>
+        <details id="account-folder-section" class="folder-section" open>
+          <summary>Dossiers du compte</summary>
+          <nav id="folder-list" class="folder-tree" aria-label="Dossiers"></nav>
+        </details>
       </aside>
       <div class="column-resizer app-resizer" data-column-resize="accounts" role="separator" aria-label="Redimensionner les dossiers du compte" aria-orientation="vertical" tabindex="0" title="Glisser pour redimensionner — double-clic pour réinitialiser"></div>
 
@@ -79,8 +85,11 @@
             <button id="sync-button" class="secondary icon-action" type="button" title="Actualiser" aria-label="Actualiser" disabled>↻</button>
             <button id="advanced-search-button" class="secondary icon-action" type="button" title="Recherche avancée" aria-label="Recherche avancée">⛭</button>
             <button id="open-transfer" class="secondary icon-action" type="button" title="Transferts entre comptes et dossiers" aria-label="Transferts entre comptes et dossiers">⇄</button>
-            <select id="search-scope" class="search-scope" aria-label="Portée de la recherche"><option value="folder">Ce dossier</option><option value="global">Tous les messages</option></select>
-            <label class="search"><span>⌕</span><input id="message-search" type="search" placeholder="Rechercher dans les messages" disabled></label>
+            <label class="search-scope-label">Rechercher dans
+              <select id="search-scope" class="search-scope"><option value="folder">Ce dossier</option><option value="global">Tous les dossiers</option></select>
+            </label>
+            <label class="search"><span aria-hidden="true">⌕</span><input id="message-search" type="search" aria-label="Rechercher des mails" placeholder="Rechercher dans ce dossier" disabled></label>
+            <button id="clear-message-search" class="secondary" type="button" hidden>Effacer la recherche</button>
             <label class="steel-view-layout">Affichage
               <select id="steel-reader-layout" aria-label="Disposition de la liste et du lecteur"><option value="side">Côte à côte</option><option value="stacked">Lecture en dessous</option></select>
             </label>
@@ -88,8 +97,10 @@
         </header>
         <div id="send-report" class="send-report" hidden>
           <span id="send-report-text" role="status"></span>
+          <button id="send-report-open" class="secondary" type="button" hidden>Voir dans Envoyés</button>
           <button id="send-report-close" type="button" class="icon-button" aria-label="Fermer le résultat de l’envoi">×</button>
         </div>
+        <div id="trash-undo" class="send-report" hidden><span id="trash-undo-text" role="status"></span><button id="undo-trash" class="secondary" type="button">Annuler</button></div>
         <div id="bulk-actions" class="bulk-actions" hidden>
           <strong id="bulk-count">0 sélectionné</strong>
           <button id="bulk-read" class="secondary icon-action" type="button" title="Marquer comme lu" aria-label="Marquer comme lu">✉</button>
@@ -101,7 +112,10 @@
           <button id="bulk-clear" class="icon-button" type="button" title="Annuler la sélection">×</button>
         </div>
         <div id="folder-actions" class="folder-actions" hidden>
-          <button id="select-folder-all" class="secondary" type="button">☑ Tout sélectionner</button>
+          <button id="select-visible-messages" class="secondary" type="button" disabled>Sélectionner les mails affichés</button>
+          <button id="select-folder-all" class="secondary" type="button">Sélectionner tout le dossier</button>
+          <button id="filter-unread" class="secondary" type="button" aria-pressed="false">Non lus</button>
+          <small id="sync-state" role="status"></small>
           <button id="empty-trash" class="secondary danger-action" type="button" hidden>🗑 Vider la corbeille</button>
           <span class="steel-list-order">Tri par date</span>
           <span id="steel-message-count" class="steel-message-count"></span>
@@ -215,6 +229,10 @@
             </div>
           </div>
           <div class="recipient-field">
+            <button id="toggle-copy-recipients" class="secondary" type="button" aria-controls="copy-recipients" aria-expanded="false">Afficher Cc et Cci</button>
+          </div>
+          <div id="copy-recipients" hidden>
+          <div class="recipient-field">
             <label for="compose-cc-editor">Cc — copie</label>
             <div class="recipient-control">
               <div class="recipient-token-field" data-recipient-type="cc">
@@ -224,6 +242,18 @@
               </div>
               <button class="secondary choose-recipients icon-action" data-target="cc" type="button" title="Choisir dans les contacts" aria-label="Choisir dans les contacts">♙</button>
             </div>
+          </div>
+          <div class="recipient-field">
+            <label for="compose-bcc-editor">Cci — copie cachée</label>
+            <div class="recipient-control">
+              <div class="recipient-token-field" data-recipient-type="bcc">
+                <div id="compose-bcc-tokens" class="recipient-tokens"></div>
+                <input id="compose-bcc-editor" class="recipient-editor" type="text" list="contact-emails" placeholder="Ajouter une copie cachée">
+                <input id="compose-bcc" name="bcc" type="hidden">
+              </div>
+              <button class="secondary choose-recipients icon-action" data-target="bcc" type="button" title="Choisir dans les contacts" aria-label="Choisir dans les contacts">♙</button>
+            </div>
+          </div>
           </div>
           <label>Objet<input name="subject" type="text"></label>
           <div class="compose-body-field">
@@ -277,20 +307,19 @@
             <input id="compose-body" name="body" type="hidden">
             <input id="compose-html-body" name="htmlBody" type="hidden">
           </div>
-          <div class="compose-primary-actions">
-            <button id="cancel-compose" class="secondary icon-action" type="button" title="Abandonner le message" aria-label="Abandonner le message">×</button>
-            <span id="compose-draft-status" role="status" aria-live="polite"></span>
-            <button id="save-draft" class="secondary icon-action" type="button" title="Enregistrer le brouillon" aria-label="Enregistrer le brouillon">💾</button>
-            <button id="send-message" class="primary icon-action" type="submit" title="Envoyer" aria-label="Envoyer">➤</button>
+        </div>
+        <div id="compose-attachments-dropzone" class="compose-attachments" aria-label="Déposer des pièces jointes ici">
+          <button id="choose-attachments" class="secondary" type="button">📎 Ajouter une pièce jointe</button>
+          <div class="compose-attachments-content">
+            <div id="selected-attachments" class="selected-attachments"></div>
           </div>
-          <p id="compose-error" class="form-error" role="alert"></p>
-          <div id="compose-attachments-dropzone" class="compose-attachments" aria-label="Déposer des pièces jointes ici">
-            <button id="choose-attachments" class="secondary icon-action" type="button" title="Ajouter des pièces jointes" aria-label="Ajouter des pièces jointes">📎</button>
-            <div class="compose-attachments-content">
-              <span class="compose-attachments-hint">Glissez-déposez vos fichiers ici ou utilisez le trombone.</span>
-              <div id="selected-attachments" class="selected-attachments"></div>
-            </div>
-          </div>
+        </div>
+        <p id="compose-error" class="form-error" role="alert"></p>
+        <div class="compose-primary-actions">
+          <button id="cancel-compose" class="secondary icon-action" type="button" aria-label="Abandonner le message">×</button>
+          <span id="compose-draft-status" role="status" aria-live="polite"></span>
+          <button id="save-draft" class="secondary icon-action" type="button" title="Enregistrer le brouillon" aria-label="Enregistrer le brouillon">💾</button>
+          <button id="send-message" class="primary send-button" type="submit"><span aria-hidden="true">➤</span> Envoyer</button>
         </div>
       </form>
     </dialog>
@@ -560,6 +589,9 @@
           <label class="checkbox"><input name="notificationsEnabled" type="checkbox"> Afficher les notifications Windows</label>
           <label class="checkbox"><input name="minimizeToTray" type="checkbox"> Réduire dans la zone de notification Windows</label>
           <label class="checkbox"><input name="groupConversations" type="checkbox"> Regrouper les messages par conversation</label>
+          <label class="checkbox"><input name="loadRemoteImages" type="checkbox"> Afficher automatiquement les images distantes</label>
+          <details class="settings-advanced">
+          <summary>Options avancées</summary>
           <fieldset>
             <legend>Correction et traduction</legend>
             <label>Service LanguageTool<input name="grammarEndpoint" type="url"></label>
@@ -586,6 +618,7 @@
             <button id="open-rules" class="secondary icon-action" type="button" title="Gérer le tri automatique" aria-label="Gérer le tri automatique">⚙</button>
             <small>Les règles sont appliquées après chaque relève des nouveaux messages.</small>
           </fieldset>
+          </details>
           </section>
           <section id="settings-panel-backup" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-backup" hidden>
           <fieldset>
@@ -618,6 +651,7 @@
     </dialog>
     <script src="language-tools.js"></script>
     <script src="google-tools.js"></script>
+    <script src="message-items-preview.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

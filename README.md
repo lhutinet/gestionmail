@@ -22,7 +22,7 @@ La version actuelle permet également :
 - de lire et rechercher les messages hors connexion ;
 - d'envoyer un message texte par SMTP.
 - d'enregistrer les pièces jointes reçues et d'ajouter des fichiers aux messages envoyés (25 Mo maximum au total).
-- d'afficher les messages HTML après suppression des scripts, styles, liens actifs et images distantes ;
+- d’afficher les messages HTML assainis, avec le chargement automatique des images distantes réglable dans les paramètres de messagerie ;
 - de répondre à un message ou de le transférer.
 - de modifier les paramètres d'un compte sans ressaisir son mot de passe ;
 - de supprimer un compte et ses copies locales sans toucher au serveur.

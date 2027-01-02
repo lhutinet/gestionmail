@@ -24,6 +24,8 @@ const deleteAccountButton = document.querySelector('#delete-account');
 const statusLine = document.querySelector('#status-line');
 const sendReport = document.querySelector('#send-report');
 const sendReportText = document.querySelector('#send-report-text');
+const sendReportOpen = document.querySelector('#send-report-open');
+let sentReportDestination = null;
 document.querySelector('#send-report-close').addEventListener('click', () => { sendReport.hidden = true; });
 const welcome = document.querySelector('#welcome');
 const mailView = document.querySelector('#mail-view');
@@ -62,15 +64,18 @@ const signatureText = document.querySelector('#signature-text');
 const signatureError = document.querySelector('#signature-error');
 const recipientEditors = {
   to: document.querySelector('#compose-to-editor'),
-  cc: document.querySelector('#compose-cc-editor')
+  cc: document.querySelector('#compose-cc-editor'),
+  bcc: document.querySelector('#compose-bcc-editor')
 };
 const recipientTokenContainers = {
   to: document.querySelector('#compose-to-tokens'),
-  cc: document.querySelector('#compose-cc-tokens')
+  cc: document.querySelector('#compose-cc-tokens'),
+  bcc: document.querySelector('#compose-bcc-tokens')
 };
 const recipientDropZones = {
   to: document.querySelector('[data-recipient-type="to"]'),
-  cc: document.querySelector('[data-recipient-type="cc"]')
+  cc: document.querySelector('[data-recipient-type="cc"]'),
+  bcc: document.querySelector('[data-recipient-type="bcc"]')
 };
 const copyLocalDialog = document.querySelector('#copy-local-dialog');
 const copyLocalForm = document.querySelector('#copy-local-form');
@@ -153,9 +158,16 @@ let openedMessageId = null;
 const expandedConversationKeys = new Set();
 let globalSearchTimer = null;
 let advancedSearchActive = false;
+let advancedSearchCriteria = null;
+let searchGeneration = 0;
+const unreadFilter = document.querySelector('#filter-unread');
+const selectVisibleButton = document.querySelector('#select-visible-messages');
+const clearMessageSearch = document.querySelector('#clear-message-search');
+const syncState = document.querySelector('#sync-state');
+let syncingFolderKey = '';
 let pendingOAuthTokens = null;
 let composeAttachments = [];
-const composeRecipients = { to: [], cc: [] };
+const composeRecipients = { to: [], cc: [], bcc: [] };
 let autoSyncTimer = null;
 let composeSelectionRange = null;
 let lastAppliedComposeColor = null;
@@ -1243,6 +1255,7 @@ function renderDrafts() {
           draftId: complete.id,
           to: complete.recipientsTo,
           cc: complete.recipientsCc,
+          bcc: complete.recipientsBcc,
           subject: complete.subject,
           body: complete.textBody,
           htmlBody: complete.htmlBody,
@@ -1285,6 +1298,7 @@ function draftPayload() {
     accountId: selectedAccountId,
     to: composeRecipients.to.join(', '),
     cc: composeRecipients.cc.join(', '),
+    bcc: composeRecipients.bcc.join(', '),
     subject: composeForm.elements.subject.value,
     body: composeBodyEditor.innerText.replace(/\u00a0/g, ' ').trimEnd(),
     htmlBody: composeBodyEditor.innerHTML.trim(),
@@ -1296,7 +1310,7 @@ async function saveCurrentDraft() {
   if (suspendDraftAutosave || !composeDialog.open || !selectedAccountId) return null;
   const draft = draftPayload();
   const isAutomaticSignatureOnly = Boolean(composerData.signature) && draft.htmlBody === signatureHtml();
-  const hasContent = draft.to || draft.cc || draft.subject.trim() || (!isAutomaticSignatureOnly && draft.body.trim()) || draft.attachments.length;
+  const hasContent = draft.to || draft.cc || draft.bcc || draft.subject.trim() || (!isAutomaticSignatureOnly && draft.body.trim()) || draft.attachments.length;
   if (!hasContent && !currentDraftId) return null;
   const saved = await window.gestionMail.saveDraft(draft);
   currentDraftId = saved.id;
@@ -1633,7 +1647,7 @@ function createAddressLine(label, value, selectedAddresses, onSelectionChange) {
       values.append(chip);
     }
   }
-  line.append(caption, values);
+  line.append(caption, previewMessageItems(values, label === 'De' ? 'Expéditeurs' : 'Destinataires'));
   return line;
 }
 
@@ -1946,7 +1960,8 @@ function renderRecipientPicker() {
 async function openRecipientPicker(target) {
   await loadContacts();
   recipientTarget = target;
-  recipientPickerTitle.textContent = target === 'cc' ? 'Ajouter des contacts en Cc' : 'Choisir les destinataires';
+  recipientPickerTitle.textContent = target === 'bcc' ? 'Ajouter des contacts en Cci'
+    : target === 'cc' ? 'Ajouter des contacts en Cc' : 'Choisir les destinataires';
   recipientPickerError.textContent = '';
   renderRecipientPicker();
   recipientPickerDialog.showModal();
@@ -1973,7 +1988,7 @@ function renderRecipientTokens(target) {
     const token = document.createElement('span');
     token.className = 'recipient-token';
     token.draggable = true;
-    token.title = 'Glisser vers À ou Cc';
+    token.title = 'Glisser vers À, Cc ou Cci';
     const text = document.createElement('span');
     text.className = 'recipient-token-text';
     text.textContent = recipientLabel(email);
@@ -2017,24 +2032,42 @@ function commitRecipientEditor(target) {
   const editor = recipientEditors[target];
   const value = editor.value.trim().replace(/[,;]+$/, '').trim();
   if (!value) return true;
-  if (!addRecipientValues(target, value)) {
-    composeError.textContent = `Adresse incorrecte : ${value}`;
+  const entries = value.split(/[,;](?=(?:[^"]*"[^"]*")*[^"]*$)/).map(part => part.trim()).filter(Boolean);
+  const invalid = entries.find(part => {
+    const addresses = extractAddresses(part);
+    if (addresses.length !== 1) return true;
+    const address = part.match(/^(?:"[^"]*"|[^"<>]*)\s*<\s*([^<>]+?)\s*>$/)?.[1] || part;
+    return address !== addresses[0].email || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address);
+  });
+  if (invalid || !addRecipientValues(target, value)) {
+    composeError.textContent = `Adresse incorrecte : ${invalid || value}`;
+    editor.setAttribute('aria-invalid', 'true');
     return false;
   }
   editor.value = '';
+  editor.removeAttribute('aria-invalid');
   composeError.textContent = '';
   return true;
 }
 
+const copyRecipients = document.querySelector('#copy-recipients');
+const toggleCopyRecipients = document.querySelector('#toggle-copy-recipients');
+function showCopyRecipients(visible) {
+  const count = composeRecipients.cc.length + composeRecipients.bcc.length;
+  copyRecipients.hidden = !visible;
+  toggleCopyRecipients.setAttribute('aria-expanded', String(visible));
+  toggleCopyRecipients.textContent = visible ? 'Replier Cc et Cci' : `Afficher Cc et Cci${count ? ` (${count})` : ''}`;
+}
+toggleCopyRecipients.addEventListener('click', () => showCopyRecipients(copyRecipients.hidden));
+
 function resetComposeRecipients(prefill = {}) {
-  composeRecipients.to = [];
-  composeRecipients.cc = [];
-  recipientEditors.to.value = '';
-  recipientEditors.cc.value = '';
-  if (prefill.to) addRecipientValues('to', String(prefill.to));
-  else renderRecipientTokens('to');
-  if (prefill.cc) addRecipientValues('cc', String(prefill.cc));
-  else renderRecipientTokens('cc');
+  for (const target of Object.keys(recipientEditors)) {
+    composeRecipients[target] = [];
+    recipientEditors[target].value = '';
+    recipientEditors[target].removeAttribute('aria-invalid');
+    if (!prefill[target] || !addRecipientValues(target, String(prefill[target]))) renderRecipientTokens(target);
+  }
+  showCopyRecipients(Boolean(prefill.cc || prefill.bcc));
 }
 
 function escapeHtml(value) {
@@ -2347,7 +2380,7 @@ document.querySelector('#delete-signature').addEventListener('click', async () =
   }
 });
 
-for (const target of ['to', 'cc']) {
+for (const target of Object.keys(recipientEditors)) {
   const editor = recipientEditors[target];
   const dropZone = recipientDropZones[target];
   editor.addEventListener('keydown', (event) => {
@@ -2361,6 +2394,7 @@ for (const target of ['to', 'cc']) {
     }
   });
   editor.addEventListener('input', () => {
+    editor.removeAttribute('aria-invalid');
     if (/[,;]\s*$/.test(editor.value)) commitRecipientEditor(target);
   });
   editor.addEventListener('blur', () => commitRecipientEditor(target));
@@ -2379,7 +2413,7 @@ for (const target of ['to', 'cc']) {
     dropZone.classList.remove('drag-over');
     try {
       const data = JSON.parse(event.dataTransfer.getData('application/x-gestionmail-recipient'));
-      if (!data.email || !['to', 'cc'].includes(data.source) || data.source === target) return;
+      if (!data.email || !Object.hasOwn(recipientEditors, data.source) || data.source === target) return;
       composeRecipients[data.source] = composeRecipients[data.source].filter((email) => email !== data.email);
       if (!composeRecipients[target].some((email) => email.toLocaleLowerCase('en') === data.email.toLocaleLowerCase('en'))) {
         composeRecipients[target].push(data.email);
@@ -2395,7 +2429,7 @@ for (const target of ['to', 'cc']) {
 async function openComposer(prefill = {}) {
   suspendDraftAutosave = true;
   const account = accounts.find((item) => item.id === selectedAccountId);
-  document.querySelector('#compose-from').textContent = account ? `Depuis ${account.email}` : '';
+  document.querySelector('#compose-from').textContent = account ? `De : ${account.email}` : '';
   try {
     composerData = await window.gestionMail.getComposerData(selectedAccountId);
   } catch {
@@ -2984,6 +3018,7 @@ function renderFavorites(colors = serverFolderColors()) {
     const item = document.createElement('button');
     item.type = 'button';
     item.className = `nav-item server-folder${!viewingLocal && folder.path === selectedFolder ? ' active' : ''}`;
+    if (item.classList.contains('active')) item.setAttribute('aria-current', 'location');
     item.dataset.color = colors.get(folder.path) || 'default';
     item.textContent = `★ ${folder.name || folder.path}`;
     item.title = folder.path;
@@ -3059,6 +3094,7 @@ function appendFolderNodes(container, nodes, depth = 0, colors = serverFolderCol
     const item = document.createElement('button');
     item.type = 'button';
     item.className = `nav-item server-folder${!viewingLocal && node.path === selectedFolder ? ' active' : ''}`;
+    if (item.classList.contains('active')) item.setAttribute('aria-current', 'location');
     item.dataset.color = colors.get(node.path) || 'default';
     item.textContent = node.name || node.path;
     item.title = node.path;
@@ -3075,7 +3111,10 @@ function appendFolderNodes(container, nodes, depth = 0, colors = serverFolderCol
     favorite.textContent = node.selectable === false ? '' : '★';
     favorite.disabled = node.selectable === false;
     favorite.title = favorites.has(node.path) ? 'Retirer des favoris' : 'Ajouter aux favoris';
-    if (node.selectable !== false) favorite.addEventListener('click', () => toggleFavorite(node.path));
+    if (node.selectable !== false) {
+      favorite.setAttribute('aria-pressed', String(favorites.has(node.path)));
+      favorite.addEventListener('click', () => toggleFavorite(node.path));
+    }
     row.append(toggle, item, favorite);
     container.append(row);
     if (node.children.length) {
@@ -3096,9 +3135,46 @@ function renderFolders() {
   trashFolderButton.disabled = !selectedAccountId || !trashFolder;
   trashFolderButton.title = trashFolder ? `Ouvrir ${trashFolder.name || 'la corbeille'}` : 'Aucun dossier Corbeille détecté';
   trashFolderButton.setAttribute('aria-label', trashFolderButton.title);
+  updateMailboxNavigation();
   renderMailToolbarShortcuts();
   updateFolderActions();
   applySteelPaneHeight(steelPaneHeights.favorites);
+}
+
+function updateMailboxNavigation() {
+  const inbox = toolbarFolder('inbox');
+  const sent = toolbarFolder('sent');
+  const trash = toolbarFolder('trash');
+  const shortcuts = [
+    ['inbox-folder-button', inbox?.path, 'Boîte de réception'],
+    ['sent-folder-button', sent?.path, 'Envoyés du compte'],
+    ['trash-folder-button', trash?.path, 'Corbeille']
+  ];
+  for (const [id, folder, label] of shortcuts) {
+    const button = document.getElementById(id);
+    button.textContent = label;
+    button.disabled = !selectedAccountId || !folder;
+    button.dataset.folder = folder || '';
+    button.classList.toggle('active', Boolean(folder && folder === selectedFolder));
+    if (folder && folder === selectedFolder) button.setAttribute('aria-current', 'location');
+    else button.removeAttribute('aria-current');
+  }
+  const account = accounts.find(item => item.id === selectedAccountId);
+  const folder = viewingLocal ? localFolders.find(item => `local:${item.id}` === selectedFolder) : folders.find(item => item.path === selectedFolder);
+  const name = viewingLocal && folder?.systemType === 'sent' ? 'Envoyés sur cet ordinateur'
+    : shortcuts.find(([, path]) => path && path === selectedFolder)?.[2] || folder?.name || selectedFolder;
+  const heading = document.querySelector('.toolbar h1');
+  heading.textContent = account ? `${account.name || account.email} › ${name}` : 'Boîte de réception';
+  heading.title = heading.textContent;
+}
+
+for (const id of ['inbox-folder-button', 'sent-folder-button']) {
+  document.getElementById(id).addEventListener('click', async event => {
+    const folder = event.currentTarget.dataset.folder;
+    try {
+      if (folder) await selectFolder(folder);
+    } catch (error) { statusLine.textContent = readableError(error); }
+  });
 }
 
 function toolbarFolder(kind) {
@@ -3310,6 +3386,7 @@ function appendLocalFolderNodes(container, nodes, depth = 0) {
     const item = document.createElement('button');
     item.type = 'button';
     item.className = `nav-item${viewingLocal && selectedFolder === `local:${folder.id}` ? ' active' : ''}`;
+    if (item.classList.contains('active')) item.setAttribute('aria-current', 'location');
     const name = document.createElement('span');
     name.className = 'local-folder-name';
     const icon = document.createElement('span');
@@ -3444,6 +3521,7 @@ function appendLocalFolderNodes(container, nodes, depth = 0) {
 }
 
 function renderLocalFolders() {
+  updateMailboxNavigation();
   const account = accounts.find((item) => item.id === selectedAccountId);
   localSidebarAccount.textContent = account?.email || 'Aucun compte';
   localSidebarAccount.title = account?.email || '';
@@ -3540,8 +3618,13 @@ function updateFolderActions() {
   const active = Boolean(selectedAccountId) && !advancedSearchActive &&
     !(searchScope.value === 'global' && searchInput.value.trim());
   const busy = syncInProgress || trashInProgress || fullFolderLoading;
-  document.querySelector('#folder-actions').hidden = !active;
-  document.querySelector('#select-folder-all').disabled = busy;
+  const total = viewingLocal || showAllFolderMessages ? messages.length : lastFolderSync()?.total;
+  const selectFolderButton = document.querySelector('#select-folder-all');
+  document.querySelector('#folder-actions').hidden = !selectedAccountId;
+  selectFolderButton.hidden = !active;
+  selectFolderButton.disabled = busy;
+  selectFolderButton.textContent = Number.isSafeInteger(total) ? `Sélectionner tout le dossier (${total})` : 'Sélectionner tout le dossier';
+  updateSyncState();
   const emptyButton = document.querySelector('#empty-trash');
   emptyButton.hidden = !active || viewingLocal || !activeAccountUsesImap() || toolbarFolder('trash')?.path !== selectedFolder;
   emptyButton.disabled = busy;
@@ -3561,8 +3644,10 @@ async function selectAllFolderMessages() {
     if (selectedAccountId !== accountId || selectedFolder !== folder || viewingLocal !== local) return;
     showAllFolderMessages = true;
     advancedSearchActive = false;
+    advancedSearchCriteria = null;
     searchScope.value = 'folder';
     searchInput.value = '';
+    unreadFilter.setAttribute('aria-pressed', 'false');
     messages = all;
     selectedMessageIds.clear();
     for (const message of messages) selectedMessageIds.add(message.id);
@@ -3614,6 +3699,33 @@ async function emptyCurrentTrash() {
   }
 }
 
+const undoTrashBar = document.querySelector('#trash-undo');
+const undoTrashText = document.querySelector('#trash-undo-text');
+const undoTrashButton = document.querySelector('#undo-trash');
+let undoTrashTimer;
+let trashUndoTokens = [];
+function showTrashUndo(tokens, count, duration) {
+  clearTimeout(undoTrashTimer);
+  trashUndoTokens = tokens;
+  undoTrashText.textContent = count === 1 ? 'Mail déplacé dans la Corbeille.' : `${count} mails déplacés dans la Corbeille.`;
+  undoTrashBar.hidden = false;
+  undoTrashTimer = setTimeout(() => {
+    undoTrashBar.hidden = true;
+    trashUndoTokens = [];
+  }, duration);
+}
+undoTrashButton.addEventListener('click', async () => {
+  const tokens = trashUndoTokens;
+  trashUndoTokens = [];
+  clearTimeout(undoTrashTimer);
+  undoTrashBar.hidden = true;
+  try {
+    const result = await window.gestionMail.undoTrash(tokens);
+    await refreshCurrentMessageList();
+    statusLine.textContent = `${result.restored} mail(s) restauré(s).${result.errors.length ? ' ' + result.errors.join(' ') : ''}`;
+  } catch (error) { statusLine.textContent = `Annulation impossible : ${readableError(error)}`; }
+});
+
 async function moveMessagesToTrash(messageIds, { confirmPermanent = true } = {}) {
   if (trashInProgress || fullFolderLoading) return;
   const ids = new Set(messageIds.map(String));
@@ -3633,6 +3745,9 @@ async function moveMessagesToTrash(messageIds, { confirmPermanent = true } = {})
   const accountId = selectedAccountId;
   const processedIds = new Set();
   const errors = [];
+  const undoTokens = [];
+  let undoCount = 0;
+  let undoDeadline = Infinity;
   const trashButton = document.querySelector('#bulk-trash');
   trashInProgress = true;
   trashButton.disabled = true;
@@ -3647,6 +3762,11 @@ async function moveMessagesToTrash(messageIds, { confirmPermanent = true } = {})
       for (let offset = 0; offset < batch.length; offset += 500) {
         const result = await window.gestionMail.trashRemoteMessages(accountId, batch.slice(offset, offset + 500).map((message) => message.id), trashFolder.path, permanent);
         result.processedIds.forEach((id) => processedIds.add(id));
+        if (result.undoToken) {
+          undoTokens.push(result.undoToken);
+          undoCount += result.undoCount;
+          undoDeadline = Math.min(undoDeadline, Date.now() + result.undoDuration);
+        }
         errors.push(...result.errors);
         if (errors.length) break;
       }
@@ -3658,8 +3778,12 @@ async function moveMessagesToTrash(messageIds, { confirmPermanent = true } = {})
     try {
       for (const id of processedIds) selectedMessageIds.delete(id);
       if (processedIds.has(openedMessageId)) resetMessageContent('Le message a été déplacé ou supprimé.');
-      await refreshCurrentMessageList();
-      updateBulkActions();
+      try {
+        await refreshCurrentMessageList();
+        updateBulkActions();
+      } catch (error) {
+        errors.push(`Actualisation du dossier impossible : ${readableError(error)}`);
+      }
     } finally {
       trashInProgress = false;
       trashButton.disabled = false;
@@ -3668,8 +3792,15 @@ async function moveMessagesToTrash(messageIds, { confirmPermanent = true } = {})
   }
   const processed = processedIds.size;
   const ignored = alreadyInTrash.length && !confirmPermanent ? alreadyInTrash.length : 0;
-  const summary = `${processed} message${processed > 1 ? 's traités' : ' traité'}${ignored ? ` — ${ignored} déjà dans la corbeille` : ''}.`;
-  statusLine.textContent = errors.length ? `${summary} ${errors[0]}` : summary;
+  const movedCount = toTrash.filter(message => processedIds.has(message.id)).length;
+  const removedCount = processed - movedCount;
+  const summary = [
+    movedCount ? (movedCount === 1 ? 'Mail déplacé dans la Corbeille.' : `${movedCount} mails déplacés dans la Corbeille.`) : '',
+    removedCount ? `${removedCount} mail${removedCount > 1 ? 's supprimés' : ' supprimé'}.` : '',
+    ignored ? `${ignored} déjà dans la Corbeille.` : ''
+  ].filter(Boolean).join(' ');
+  statusLine.textContent = [summary, errors[0]].filter(Boolean).join(' ') || 'Aucun mail déplacé.';
+  if (undoCount && undoDeadline > Date.now()) showTrashUndo(undoTokens, undoCount, undoDeadline - Date.now());
 }
 
 function renderBulkTargets() {
@@ -3694,10 +3825,22 @@ function renderBulkTargets() {
   if (localGroup.children.length) bulkTarget.append(localGroup);
 }
 
+function visibleMessageIds() {
+  return Array.from(messageList.querySelectorAll('.message-row'), row => row.dataset.id);
+}
+
+function updateVisibleSelectionButton(ids = visibleMessageIds()) {
+  const allSelected = ids.length > 0 && ids.every(id => selectedMessageIds.has(id));
+  const action = allSelected ? 'Désélectionner' : 'Sélectionner';
+  selectVisibleButton.disabled = ids.length === 0;
+  selectVisibleButton.textContent = `${action} les mails affichés (${ids.length})`;
+}
+
 function updateBulkActions() {
   const count = selectedMessageIds.size;
   bulkActions.hidden = count === 0;
   bulkCount.textContent = `${count} sélectionné${count > 1 ? 's' : ''}`;
+  updateVisibleSelectionButton();
   renderBulkTargets();
   updateSteelMailCommands();
 }
@@ -3709,18 +3852,28 @@ function clearMessageSelection() {
 }
 
 async function refreshCurrentMessageList() {
-  if (searchScope.value === 'global' && searchInput.value.trim()) messages = await window.gestionMail.searchMessages(searchInput.value.trim());
-  else messages = await window.gestionMail.listMessages(viewingLocal ? '__local__' : selectedAccountId, selectedFolder, showAllFolderMessages);
+  const generation = searchGeneration;
+  let latest;
+  if (advancedSearchActive && advancedSearchCriteria) latest = await window.gestionMail.searchMessages(advancedSearchCriteria);
+  else if (searchScope.value === 'global' && searchInput.value.trim()) latest = await window.gestionMail.searchMessages(searchInput.value.trim());
+  else latest = await window.gestionMail.listMessages(viewingLocal ? '__local__' : selectedAccountId, selectedFolder, showAllFolderMessages);
+  if (generation !== searchGeneration) return;
+  messages = latest;
   renderMessages(searchInput.value);
 }
 
 function renderMessages(filter = '') {
   updateFolderActions();
   applySteelPaneHeight(steelPaneHeights.messages);
-  const query = filter.trim().toLocaleLowerCase('fr');
+  const query = searchScope.value === 'folder' ? filter.trim().toLocaleLowerCase('fr') : '';
+  const unreadOnly = unreadFilter.getAttribute('aria-pressed') === 'true';
+  const searching = Boolean(searchInput.value.trim()) || advancedSearchActive;
+  searchInput.placeholder = searchScope.value === 'global' ? 'Rechercher dans tous les dossiers' : 'Rechercher dans ce dossier';
+  clearMessageSearch.hidden = !searching;
   let visible = query
     ? messages.filter((message) => `${message.sender} ${message.subject} ${message.preview}`.toLocaleLowerCase('fr').includes(query))
     : messages;
+  if (unreadOnly) visible = visible.filter(message => !message.isRead);
   document.querySelector('#steel-message-count').textContent = `${visible.length} mail${visible.length > 1 ? 's' : ''}`;
   if (currentSettings.groupConversations !== false) {
     const conversations = new Map();
@@ -3733,16 +3886,29 @@ function renderMessages(filter = '') {
     visible = [...conversations.entries()].flatMap(([key, conversation]) => {
       if (conversation.length === 1) return conversation;
       if (expandedConversationKeys.has(key)) return conversation.map((message, index) => ({ ...message, conversationKey: key, conversationGroupCount: index === 0 ? conversation.length : 0, conversationExpanded: true, conversationCount: index === 0 ? conversation.length : 0 }));
-      return [{ ...conversation[0], conversationKey: key, conversationGroupCount: conversation.length, conversationCount: conversation.length }];
+      const attachmentCount = conversation.reduce((count, item) => count + (item.attachmentCount || 0), 0);
+      return [{ ...conversation[0], attachmentCount, conversationKey: key, conversationGroupCount: conversation.length, conversationCount: conversation.length }];
     });
   }
   messageList.replaceChildren();
+  updateVisibleSelectionButton(visible.map(message => message.id));
   if (!visible.length) {
     const empty = document.createElement('div');
     empty.className = 'list-empty';
-    empty.textContent = query
-      ? 'Aucun résultat.'
-      : viewingLocal ? 'Ce dossier local est vide.' : 'Aucun message enregistré. Cliquez sur Actualiser.';
+    empty.textContent = searching ? 'Aucun mail ne correspond à la recherche.'
+      : unreadOnly ? 'Aucun mail non lu.'
+      : viewingLocal || lastFolderSync() ? 'Ce dossier est vide.' : 'Aucun mail chargé. Actualisez ce dossier.';
+    if (searching || unreadOnly) {
+      const clear = document.createElement('button');
+      clear.className = 'secondary';
+      clear.type = 'button';
+      clear.textContent = 'Effacer les filtres';
+      clear.addEventListener('click', () => {
+        unreadFilter.setAttribute('aria-pressed', 'false');
+        clearMessageSearch.click();
+      });
+      empty.append(document.createElement('br'), clear);
+    }
     messageList.append(empty);
     return;
   }
@@ -3789,13 +3955,22 @@ function renderMessages(filter = '') {
 
     const subject = document.createElement('div');
     subject.className = 'message-subject';
-    subject.textContent = `${message.subject || '(Sans objet)'}${message.conversationCount > 1 ? `  ·  ${message.conversationCount} messages` : ''}${message.attachmentCount ? '  📎' : ''}`;
+    subject.textContent = `${message.subject || '(Sans objet)'}${message.conversationCount > 1 ? `  ·  ${message.conversationCount} messages` : ''}`;
     const preview = document.createElement('div');
     preview.className = 'message-preview';
     preview.textContent = message.preview || '';
     const messageLine = document.createElement('div');
     messageLine.className = 'message-line';
     messageLine.append(subject, preview);
+    if (message.attachmentCount > 0) {
+      const indicator = document.createElement('span');
+      indicator.className = 'message-attachment-indicator';
+      indicator.textContent = '📎\uFE0E';
+      indicator.title = message.attachmentCount === 1 ? '1 pièce jointe' : `${message.attachmentCount} pièces jointes`;
+      indicator.setAttribute('role', 'img');
+      indicator.setAttribute('aria-label', indicator.title);
+      messageLine.append(indicator);
+    }
     row.append(meta, messageLine);
     row.addEventListener('click', () => openMessage(message.id, row));
     row.addEventListener('dblclick', async () => {
@@ -3830,6 +4005,7 @@ function renderMessages(filter = '') {
 
 function resetMessageContent(text = 'Sélectionnez un message pour le lire.') {
   openedMessageId = null;
+  mailView.classList.remove('reading-message');
   updateSteelMailCommands();
   messageContent.replaceChildren();
   const placeholder = document.createElement('div');
@@ -3923,7 +4099,7 @@ function showMessageContextMenu(event, message, row) {
     { label: 'Copier vers un dossier du serveur…', hidden: isLocalMessage, disabled: !canEditServer, action: () => copyDisplayedRemoteMessage(message) },
     { label: 'Déplacer vers un dossier du serveur…', hidden: isLocalMessage, disabled: !canEditServer, action: () => moveDisplayedRemoteMessage(message) },
     { label: 'Archiver', hidden: isLocalMessage, disabled: !archiveFolder || archiveFolder.path === selectedFolder, action: () => moveDisplayedMessage(message, archiveFolder?.path, 'Archivé') },
-    { label: 'Placer dans la corbeille…', hidden: isLocalMessage, disabled: !trashFolder || trashFolder.path === selectedFolder, danger: true, action: () => moveDisplayedMessage(message, trashFolder?.path, 'Déplacé dans la corbeille', true) },
+    { label: 'Placer dans la corbeille', hidden: isLocalMessage, disabled: !trashFolder || trashFolder.path === message.folder, danger: true, action: () => moveMessagesToTrash([message.id]) },
     { label: 'Supprimer définitivement du serveur…', hidden: isLocalMessage, disabled: !canEditServer, danger: true, action: () => deleteDisplayedRemoteMessage(message) },
     {
       label: 'Ouvrir son dossier Windows',
@@ -4167,6 +4343,7 @@ async function openSettingsDialog(tab = activeSettingsTab) {
     settingsForm.elements.notificationsEnabled.checked = Boolean(currentSettings.notificationsEnabled);
     settingsForm.elements.minimizeToTray.checked = Boolean(currentSettings.minimizeToTray);
     settingsForm.elements.groupConversations.checked = currentSettings.groupConversations !== false;
+    settingsForm.elements.loadRemoteImages.checked = currentSettings.loadRemoteImages !== false;
     settingsForm.elements.grammarEndpoint.value = currentSettings.grammarEndpoint || '';
     settingsForm.elements.translationEndpoint.value = currentSettings.translationEndpoint || '';
     document.querySelector('#translation-api-key').value = '';
@@ -4186,12 +4363,36 @@ async function openSettingsDialog(tab = activeSettingsTab) {
   }
 }
 
+function folderSyncKey(account = selectedAccountId, folder = selectedFolder) {
+  return `gestionmail.lastSync.${account}.${encodeURIComponent(folder)}`;
+}
+
+function lastFolderSync() {
+  if (viewingLocal) return null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(folderSyncKey()));
+    return Number.isFinite(saved?.at) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function updateSyncState() {
+  const busy = !viewingLocal && syncingFolderKey === folderSyncKey();
+  const last = lastFolderSync();
+  syncState.textContent = busy ? 'Actualisation en cours…' : last
+    ? `Actualisé le ${new Date(last.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}` : '';
+  syncState.classList.toggle('syncing', busy);
+}
+
 async function synchroniseCurrentFolder(automatic = false) {
   if (!selectedAccountId || viewingLocal || syncInProgress || trashInProgress || fullFolderLoading) return;
   syncInProgress = true;
   updateFolderActions();
   const syncingAccountId = selectedAccountId;
   const syncingFolder = selectedFolder;
+  syncingFolderKey = folderSyncKey(syncingAccountId, syncingFolder);
+  updateSyncState();
   syncButton.disabled = true;
   syncButton.textContent = '◌';
   syncButton.title = 'Synchronisation en cours…';
@@ -4199,7 +4400,9 @@ async function synchroniseCurrentFolder(automatic = false) {
   const previousIds = new Set(messages.map((message) => message.id));
   try {
     const result = await window.gestionMail.syncMessages(syncingAccountId, syncingFolder);
+    localStorage.setItem(syncingFolderKey, JSON.stringify({ at: Date.now(), total: result.total }));
     if (selectedAccountId !== syncingAccountId || selectedFolder !== syncingFolder) return;
+    if (advancedSearchActive || (searchScope.value === 'global' && searchInput.value.trim())) return;
     messages = showAllFolderMessages ? await window.gestionMail.listMessages(syncingAccountId, syncingFolder, true) : result.messages;
     if (selectedAccountId !== syncingAccountId || selectedFolder !== syncingFolder) return;
     renderMessages(searchInput.value);
@@ -4216,6 +4419,7 @@ async function synchroniseCurrentFolder(automatic = false) {
     statusLine.textContent = `Échec${automatic ? ' de l’actualisation automatique' : ''} : ${readableError(error)}`;
   } finally {
     syncInProgress = false;
+    syncingFolderKey = '';
     updateFolderActions();
     syncButton.disabled = !selectedAccountId || viewingLocal;
     syncButton.textContent = '↻';
@@ -4224,6 +4428,7 @@ async function synchroniseCurrentFolder(automatic = false) {
 }
 
 async function selectFolder(folderPath, updateStatus = true) {
+  resetMessageSearch();
   showAllFolderMessages = false;
   selectedMessageIds.clear();
   updateBulkActions();
@@ -4236,11 +4441,14 @@ async function selectFolder(folderPath, updateStatus = true) {
   renderFolders();
   renderLocalFolders();
   syncButton.disabled = false;
-  messages = await window.gestionMail.listMessages(selectedAccountId, selectedFolder);
+  const accountId = selectedAccountId;
+  const currentMessages = await window.gestionMail.listMessages(accountId, folderPath);
+  if (selectedAccountId !== accountId || selectedFolder !== folderPath || viewingLocal) return;
+  if (advancedSearchActive || (searchScope.value === 'global' && searchInput.value.trim())) return;
+  messages = currentMessages;
   renderMessages(searchInput.value);
   resetMessageContent();
-  const folder = folders.find((item) => item.path === selectedFolder);
-  document.querySelector('.toolbar h1').textContent = folder?.name || selectedFolder;
+  updateMailboxNavigation();
   if (updateStatus) {
     const account = accounts.find((item) => item.id === selectedAccountId);
     statusLine.textContent = `${account?.email || ''} — ${selectedFolder} — ${messages.length} message${messages.length > 1 ? 's' : ''} en local`;
@@ -4261,6 +4469,7 @@ async function loadLocalFolders() {
 }
 
 async function selectLocalFolder(folder) {
+  resetMessageSearch();
   showAllFolderMessages = false;
   selectedMessageIds.clear();
   updateBulkActions();
@@ -4272,10 +4481,15 @@ async function selectLocalFolder(folder) {
   mailView.hidden = false;
   syncButton.disabled = true;
   searchInput.disabled = false;
-  messages = await window.gestionMail.listMessages('__local__', selectedFolder);
+  const accountId = selectedAccountId;
+  const folderPath = selectedFolder;
+  const currentMessages = await window.gestionMail.listMessages('__local__', folderPath);
+  if (selectedAccountId !== accountId || selectedFolder !== folderPath || !viewingLocal) return;
+  if (advancedSearchActive || (searchScope.value === 'global' && searchInput.value.trim())) return;
+  messages = currentMessages;
   renderMessages(searchInput.value);
   resetMessageContent();
-  document.querySelector('.toolbar h1').textContent = folder.name;
+  updateMailboxNavigation();
   statusLine.textContent = `Dossier local — ${messages.length} message${messages.length > 1 ? 's' : ''}`;
 }
 
@@ -4366,10 +4580,22 @@ async function openMessage(messageId, row) {
   try {
     const message = await window.gestionMail.getMessage(messageId);
     openedMessageId = messageId;
+    mailView.classList.add('reading-message');
     document.querySelectorAll('.message-row').forEach((item) => item.classList.remove('active'));
     row.classList.add('active');
     row.classList.remove('unread');
     messageContent.replaceChildren();
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'secondary reader-back';
+    back.textContent = '← Retour aux mails';
+    const listPosition = messageList.scrollTop;
+    back.addEventListener('click', () => {
+      mailView.classList.remove('reading-message');
+      messageList.scrollTop = listPosition;
+      row.focus({ preventScroll: true });
+    });
+    messageContent.append(back);
     const title = document.createElement('h2');
     title.textContent = message.subject || '(Sans objet)';
     const actions = document.createElement('div');
@@ -4429,7 +4655,17 @@ async function openMessage(messageId, row) {
         statusLine.textContent = `Échec : ${readableError(error)}`;
       }
     });
-    actions.append(reply, replyAll, forward, markUnread);
+    actions.append(reply, forward);
+    const more = document.createElement('details');
+    more.className = 'reader-more';
+    const moreLabel = document.createElement('summary');
+    moreLabel.textContent = 'Plus';
+    const moreActions = document.createElement('div');
+    moreActions.className = 'reader-more-actions';
+    markUnread.classList.remove('icon-action');
+    markUnread.textContent = 'Marquer comme non lu';
+    moreActions.append(replyAll, markUnread);
+    more.append(moreLabel, moreActions);
     const selectedHeaderAddresses = new Map();
     const addSelectedContacts = document.createElement('button');
     addSelectedContacts.type = 'button';
@@ -4483,7 +4719,8 @@ async function openMessage(messageId, row) {
       const removeLocal = document.createElement('button');
       removeLocal.type = 'button';
       removeLocal.className = 'secondary danger-action icon-action';
-      removeLocal.textContent = '⌫';
+      removeLocal.classList.remove('icon-action');
+      removeLocal.textContent = 'Supprimer';
       removeLocal.title = 'Supprimer la copie locale';
       removeLocal.setAttribute('aria-label', 'Supprimer la copie locale');
       removeLocal.addEventListener('click', () => deleteDisplayedLocalMessage(message));
@@ -4496,15 +4733,18 @@ async function openMessage(messageId, row) {
       copyLocal.title = 'Conserver en local';
       copyLocal.setAttribute('aria-label', 'Conserver en local');
       copyLocal.addEventListener('click', () => openCopyLocalDialog(message));
-      actions.append(copyLocal);
+      copyLocal.classList.remove('icon-action');
+      copyLocal.textContent = 'Conserver sur cet ordinateur';
+      moreActions.append(copyLocal);
     }
     if (!viewingLocal && selectedAccount?.protocol === 'imap') {
       const archiveFolder = specialFolder('\\Archive', '\\All');
-      const trashFolder = specialFolder('\\Trash');
+      const trashFolder = toolbarFolder('trash');
       const archive = document.createElement('button');
       archive.type = 'button';
       archive.className = 'secondary icon-action';
-      archive.textContent = '▣';
+      archive.classList.remove('icon-action');
+      archive.textContent = 'Archiver';
       archive.disabled = !archiveFolder || archiveFolder.path === selectedFolder;
       archive.title = archiveFolder ? `Déplacer vers ${archiveFolder.name}` : 'Aucun dossier d’archives détecté';
       archive.setAttribute('aria-label', archive.title);
@@ -4512,12 +4752,14 @@ async function openMessage(messageId, row) {
       const trash = document.createElement('button');
       trash.type = 'button';
       trash.className = 'secondary danger-action icon-action';
-      trash.textContent = '⌫';
-      trash.disabled = !trashFolder || trashFolder.path === selectedFolder;
+      trash.classList.remove('icon-action');
+      trash.textContent = 'Supprimer';
+      trash.disabled = !trashFolder || message.accountId !== selectedAccountId;
       trash.title = trashFolder ? `Déplacer vers ${trashFolder.name}` : 'Aucun dossier de corbeille détecté';
       trash.setAttribute('aria-label', trash.title);
-      trash.addEventListener('click', () => moveDisplayedMessage(message, trashFolder?.path, 'Déplacé dans la corbeille', true));
-      actions.append(archive, trash);
+      trash.addEventListener('click', () => moveMessagesToTrash([message.id]).catch(error => { statusLine.textContent = readableError(error); }));
+      moreActions.append(archive);
+      actions.append(trash);
     }
     const headers = document.createElement('div');
     headers.className = 'message-headers';
@@ -4536,8 +4778,8 @@ async function openMessage(messageId, row) {
       body.textContent = message.textBody || 'Ce message ne contient pas de contenu affichable.';
     }
     messageContent.append(title, actions, headers, body);
-    actions.append(translationButton(message.textBody || body.innerText));
-    actions.append(calendarMessageButton(message));
+    moreActions.append(translationButton(message.textBody || body.innerText), calendarMessageButton(message));
+    actions.append(more);
     updateSteelMailCommands();
     const remoteImages = body.querySelectorAll('img[data-remote-src]');
     if (remoteImages.length) {
@@ -4553,18 +4795,21 @@ async function openMessage(messageId, row) {
         }
         showRemoteImages.remove();
       });
-      actions.append(showRemoteImages);
+      moreActions.append(showRemoteImages);
     }
     if (message.attachments?.length) {
       const attachments = document.createElement('div');
-      attachments.className = 'received-attachments';
+      attachments.className = 'message-attachment-list';
       for (const attachment of message.attachments) {
         const item = document.createElement('div');
         item.className = 'attachment-item';
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'attachment-button';
-        button.textContent = `📎 ${attachment.filename} (${formatSize(attachment.size)})`;
+        const info = document.createElement('span');
+        info.className = 'attachment-info';
+        info.textContent = `${attachment.filename} · ${attachment.contentType || 'Fichier'} · ${formatSize(attachment.size)}`;
+        button.textContent = 'Ouvrir';
         button.title = 'Ouvrir avec l’application Windows par défaut';
         button.addEventListener('click', async () => {
           try {
@@ -4578,7 +4823,7 @@ async function openMessage(messageId, row) {
         const save = document.createElement('button');
         save.type = 'button';
         save.className = 'attachment-save-button';
-        save.textContent = '⇩';
+        save.textContent = 'Télécharger';
         save.title = 'Enregistrer la pièce jointe dans Téléchargements';
         save.addEventListener('click', async () => {
           try {
@@ -4592,7 +4837,7 @@ async function openMessage(messageId, row) {
           { label: `Ouvrir ${attachment.filename}`, action: () => button.click() },
           { label: 'Enregistrer dans Téléchargements', action: () => save.click() }
         ]));
-        item.append(button, save);
+        item.append(info, button, save);
         if (/\.pdf$/i.test(attachment.filename) || attachment.contentType === 'application/pdf') {
           const preview = document.createElement('button');
           preview.type = 'button';
@@ -4606,7 +4851,9 @@ async function openMessage(messageId, row) {
         }
         attachments.append(item);
       }
-      headers.after(attachments);
+      const attachmentPreview = previewMessageItems(attachments, 'Pièces jointes');
+      attachmentPreview.classList.add('received-attachments');
+      title.after(attachmentPreview);
     }
     if (!message.isRead) {
       window.gestionMail.setMessageRead(message.id, true).then(() => {
@@ -5339,6 +5586,7 @@ settingsForm.addEventListener('submit', async (event) => {
       notificationsEnabled: settingsForm.elements.notificationsEnabled.checked,
       minimizeToTray: settingsForm.elements.minimizeToTray.checked,
       groupConversations: settingsForm.elements.groupConversations.checked,
+      loadRemoteImages: settingsForm.elements.loadRemoteImages.checked,
       grammarEndpoint: settingsForm.elements.grammarEndpoint.value,
       translationEndpoint: settingsForm.elements.translationEndpoint.value,
       toolbarShortcuts: [...settingsForm.querySelectorAll('input[name="toolbarShortcuts"]:checked')].map((input) => input.value),
@@ -5416,7 +5664,12 @@ document.querySelector('#install-update').addEventListener('click', async () => 
 composeForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!selectedAccountId) return;
-  if (!commitRecipientEditor('to') || !commitRecipientEditor('cc')) return;
+  for (const target of Object.keys(recipientEditors)) {
+    if (commitRecipientEditor(target)) continue;
+    if (target !== 'to') showCopyRecipients(true);
+    recipientEditors[target].focus();
+    return;
+  }
   if (!composeRecipients.to.length) {
     composeError.textContent = 'Ajoutez au moins un destinataire dans le champ À.';
     recipientEditors.to.focus();
@@ -5455,13 +5708,11 @@ composeForm.addEventListener('submit', async (event) => {
     composeDialog.close();
     const acceptedCount = Array.isArray(sendResult.accepted) ? sendResult.accepted.length : 0;
     const rejected = Array.isArray(sendResult.rejected) ? sendResult.rejected : [];
-    if (sendResult.copyError) {
-      sendReportText.textContent = `Message accepté par le serveur SMTP${acceptedCount ? ` pour ${acceptedCount} destinataire${acceptedCount > 1 ? 's' : ''}` : ''}. Copie locale impossible : ${sendResult.copyError} Vérifiez la réception avant tout renvoi.`;
-    } else if (rejected.length) {
-      sendReportText.textContent = `Message accepté pour ${acceptedCount} destinataire${acceptedCount > 1 ? 's' : ''} et conservé dans « Envoyés » en local. Adresse${rejected.length > 1 ? 's' : ''} refusée${rejected.length > 1 ? 's' : ''} : ${rejected.join(', ')}.`;
-    } else {
-      sendReportText.textContent = `Message accepté par le serveur SMTP${acceptedCount ? ` pour ${acceptedCount} destinataire${acceptedCount > 1 ? 's' : ''}` : ''} et conservé dans « Envoyés » en local.`;
-    }
+    sendReportText.textContent = `Message envoyé. Le serveur SMTP a accepté ${acceptedCount} destinataire${acceptedCount > 1 ? 's' : ''}.`;
+    if (rejected.length) sendReportText.textContent += ` Adresse${rejected.length > 1 ? 's' : ''} refusée${rejected.length > 1 ? 's' : ''} : ${rejected.join(', ')}.`;
+    sendReportText.textContent += sendResult.copyError
+      ? ` Copie locale impossible : ${sendResult.copyError} Vérifiez la réception avant tout renvoi.`
+      : ' Copie conservée dans « Envoyés » sur cet ordinateur.';
     if (sendResult.serverCopyError) {
       sendReportText.textContent += ` Copie chez le fournisseur impossible : ${sendResult.serverCopyError}`;
     } else if (sendResult.serverCopy) {
@@ -5473,6 +5724,11 @@ composeForm.addEventListener('submit', async (event) => {
       sendReportText.textContent += ' Le compte POP3 conserve les envois localement.';
     }
     sendReport.hidden = false;
+    sentReportDestination = {
+      accountId: sendingAccountId, remoteFolder: sendResult.serverCopyCached || !sendResult.localCopy ? sendResult.serverCopyFolder : '',
+      localFolderId: sendResult.localCopy?.folderId
+    };
+    sendReportOpen.hidden = !sentReportDestination.remoteFolder && !sentReportDestination.localFolderId;
     if (sentDraftId) await window.gestionMail.deleteDraft(sentDraftId);
     await Promise.all([loadDrafts(), loadLocalFolders()]);
     if (selectedAccountId !== sendingAccountId) return;
@@ -5488,6 +5744,20 @@ composeForm.addEventListener('submit', async (event) => {
   } finally {
     sendButton.disabled = false;
   }
+});
+
+sendReportOpen.addEventListener('click', async () => {
+  const destination = sentReportDestination;
+  if (!destination) return;
+  try {
+    if (selectedAccountId !== destination.accountId) await selectAccount(destination.accountId);
+    if (destination.remoteFolder) await selectFolder(destination.remoteFolder);
+    else {
+      const local = localFolders.find(folder => folder.id === Number(destination.localFolderId));
+      if (!local) throw new Error('Dossier Envoyés sur cet ordinateur introuvable.');
+      await selectLocalFolder(local);
+    }
+  } catch (error) { statusLine.textContent = readableError(error); }
 });
 
 async function setSelectedMessagesRead(isRead) {
@@ -5554,11 +5824,24 @@ document.querySelector('#bulk-trash').addEventListener('click', async () => {
   }
 });
 
+function resetMessageSearch() {
+  clearTimeout(globalSearchTimer);
+  searchGeneration++;
+  advancedSearchActive = false;
+  advancedSearchCriteria = null;
+  searchInput.value = '';
+  searchScope.value = 'folder';
+}
+
 async function runMessageSearch() {
   clearTimeout(globalSearchTimer);
+  const generation = ++searchGeneration;
+  const wasGlobal = advancedSearchActive;
   advancedSearchActive = false;
+  advancedSearchCriteria = null;
   const query = searchInput.value.trim();
   if (searchScope.value === 'folder') {
+    if (wasGlobal) await refreshCurrentMessageList();
     renderMessages(query);
     return;
   }
@@ -5569,7 +5852,9 @@ async function runMessageSearch() {
     return;
   }
   statusLine.textContent = 'Recherche dans tous les messages…';
-  messages = await window.gestionMail.searchMessages(query);
+  const results = await window.gestionMail.searchMessages(query);
+  if (generation !== searchGeneration) return;
+  messages = results;
   renderMessages('');
   statusLine.textContent = `${messages.length} résultat${messages.length > 1 ? 's' : ''} dans tous les comptes et dossiers locaux.`;
 }
@@ -5583,12 +5868,17 @@ document.querySelector('#cancel-advanced-search').addEventListener('click', () =
 document.querySelector('#reset-advanced-search').addEventListener('click', () => advancedSearchForm.reset());
 advancedSearchForm.addEventListener('submit', async (event) => {
   event.preventDefault();
+  clearTimeout(globalSearchTimer);
+  const generation = ++searchGeneration;
   advancedSearchError.textContent = 'Recherche en cours…';
   try {
     const values = Object.fromEntries(new FormData(advancedSearchForm).entries());
     values.hasAttachments = values.hasAttachments === 'yes' ? true : values.hasAttachments === 'no' ? false : '';
-    messages = await window.gestionMail.searchMessages(values);
+    const results = await window.gestionMail.searchMessages(values);
+    if (generation !== searchGeneration) return;
+    messages = results;
     advancedSearchActive = true;
+    advancedSearchCriteria = values;
     searchScope.value = 'global';
     searchInput.value = values.query || '';
     selectedMessageIds.clear();
@@ -5602,22 +5892,54 @@ advancedSearchForm.addEventListener('submit', async (event) => {
 });
 
 searchInput.addEventListener('input', () => {
+  searchGeneration++;
   clearTimeout(globalSearchTimer);
   globalSearchTimer = setTimeout(() => runMessageSearch().catch((error) => {
     statusLine.textContent = `Recherche impossible : ${readableError(error)}`;
   }), 250);
 });
-searchScope.addEventListener('change', () => runMessageSearch().catch((error) => {
-  statusLine.textContent = `Recherche impossible : ${readableError(error)}`;
-}));
+searchScope.addEventListener('change', async () => {
+  try {
+    if (searchScope.value === 'folder' && selectedAccountId) {
+      clearTimeout(globalSearchTimer);
+      searchGeneration++;
+      advancedSearchActive = false;
+      advancedSearchCriteria = null;
+      selectedMessageIds.clear();
+      updateBulkActions();
+      await refreshCurrentMessageList();
+    } else await runMessageSearch();
+  } catch (error) { statusLine.textContent = `Recherche impossible : ${readableError(error)}`; }
+});
+clearMessageSearch.addEventListener('click', async () => {
+  resetMessageSearch();
+  selectedMessageIds.clear();
+  updateBulkActions();
+  if (selectedAccountId) {
+    try { await refreshCurrentMessageList(); }
+    catch (error) { statusLine.textContent = readableError(error); }
+  }
+});
+unreadFilter.addEventListener('click', () => {
+  unreadFilter.setAttribute('aria-pressed', String(unreadFilter.getAttribute('aria-pressed') !== 'true'));
+  clearMessageSelection();
+});
+selectVisibleButton.addEventListener('click', () => {
+  const ids = visibleMessageIds();
+  if (ids.every(id => selectedMessageIds.has(id))) {
+    for (const id of ids) selectedMessageIds.delete(id);
+  } else {
+    selectedMessageIds.clear();
+    for (const id of ids) selectedMessageIds.add(id);
+  }
+  updateBulkActions();
+  renderMessages(searchInput.value);
+});
 
 window.addEventListener('focus', async () => {
   try {
     await loadLocalFolders();
-    if (viewingLocal) {
-      const folder = localFolders.find((item) => `local:${item.id}` === selectedFolder);
-      if (folder) await selectLocalFolder(folder);
-    }
+    if (viewingLocal) await refreshCurrentMessageList();
   } catch (error) {
     statusLine.textContent = `Actualisation des dossiers Windows impossible : ${readableError(error)}`;
   }

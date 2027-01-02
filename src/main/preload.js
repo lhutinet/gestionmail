@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld('gestionMail', {
   deleteRemoteMessage: (messageId) => ipcRenderer.invoke('messages:delete-remote', messageId),
   trashRemoteMessages: (accountId, messageIds, trashPath, permanent) =>
     ipcRenderer.invoke('messages:trash-batch', accountId, messageIds, trashPath, permanent),
+  undoTrash: (tokens) => ipcRenderer.invoke('messages:undo-trash', tokens),
   deleteLocalMessage: (messageId) => ipcRenderer.invoke('messages:delete-local', messageId),
   chooseAttachments: () => ipcRenderer.invoke('attachments:choose'),
   getDroppedFilePath: (file) => webUtils.getPathForFile(file),

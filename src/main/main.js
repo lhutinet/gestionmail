@@ -44,6 +44,8 @@ let transferInProgress = false;
 let tray = null;
 let isQuitting = false;
 const messageWindows = new Map();
+const trashUndoRequests = new Map();
+const trashUndoDuration = 15000;
 const folderCopyJobs = new Map();
 let localScanPromise = null;
 let updateAvailable = false;
@@ -530,6 +532,32 @@ function createWindow() {
           safeAttachmentFilename('facture?.pdf') !== 'facture_.pdf' ||
           path.dirname(attachmentDownloadPath('facture?.pdf')) !== app.getPath('downloads')
         ) throw new Error('Échec du contrôle du dossier de téléchargement des pièces jointes.');
+        const imageTestId = storeMessage({
+          accountId: '__images_smoke__', remoteId: 'test', folder: 'INBOX',
+          html: '<img src="https://example.test/pixel.png"><img src="file:///test.png"><img src="javascript:alert(1)"><img src="data:image/png;base64,iVBORw0KGgo=">'
+        });
+        const readSmokeHtml = () => window.webContents.executeJavaScript(
+          `window.gestionMail.getMessage(${JSON.stringify(imageTestId)}).then(message => message.htmlBody)`
+        );
+        const automaticImages = await readSmokeHtml();
+        if (!/\ssrc="https:\/\/example\.test\/pixel\.png"/.test(automaticImages) ||
+            !automaticImages.includes('referrerpolicy="no-referrer"') ||
+            automaticImages.includes('data-remote-src=') ||
+            automaticImages.includes('file:///') || automaticImages.includes('javascript:')) {
+          throw new Error('Échec du chargement par défaut des images distantes.');
+        }
+        try {
+          saveSettings({ loadRemoteImages: false });
+          const manualImages = await readSmokeHtml();
+          if (!manualImages.includes('data-remote-src="https://example.test/pixel.png"') ||
+              /\ssrc="https:\/\/example\.test\/pixel\.png"/.test(manualImages) ||
+              !manualImages.includes('src="data:image/png;base64,')) {
+            throw new Error('Échec du blocage des images distantes dans les paramètres.');
+          }
+        } finally {
+          saveSettings({ loadRemoteImages: true });
+          removeLocalMessage(imageTestId);
+        }
         const colorResult = await window.webContents.executeJavaScript(`(async () => {
           await new Promise((resolve) => setTimeout(resolve, 100));
           const editor = document.querySelector('#compose-body-editor');
@@ -648,6 +676,17 @@ function createWindow() {
         for (let index = 0; index < 105; index += 1) {
           storeMessage({ accountId: '__local__', folder: `local:${selectionFolder.id}`, remoteId: `selection-${index}`, subject: `Message ${index}` });
         }
+        const detailedMessageId = storeMessage({
+          accountId: '__local__', folder: `local:${selectionFolder.id}`, remoteId: 'selection-0',
+          subject: 'Message avec de nombreux destinataires et fichiers', from: 'test@example.test',
+          date: new Date().toISOString(),
+          to: Array.from({ length: 14 }, (_, index) => `Destinataire ${index} <destinataire${index}@example.test>`).join(', '),
+          attachments: Array.from({ length: 2 }, (_, index) => ({
+            filename: `Document numéro ${index} pour la réunion du comité de quartier et son ordre du jour.txt`,
+            contentType: 'text/plain', content: Buffer.from('Test')
+          })),
+          isRead: true
+        });
         const selectionResult = await window.webContents.executeJavaScript(`(async () => {
           accounts = [{ id: 'selection-smoke', protocol: 'imap', email: 'test@example.test' }];
           selectedAccountId = 'selection-smoke';
@@ -686,6 +725,7 @@ function createWindow() {
             sender: ['Association', 'Service clients', 'Camille Martin', 'Équipe projet'][index % 4],
             preview: 'Bonjour, voici les informations complémentaires pour votre dossier.',
             receivedAt: '2026-12-20T09:00:00.000Z',
+            attachmentCount: index === 5 ? 1 : 0,
             isRead: index > 2
           }));
           welcome.hidden = true;
@@ -851,6 +891,153 @@ function createWindow() {
             !steelResult.folderColor || !steelResult.folderColorMoved || !steelResult.folderColorDeleted || !steelResult.folderColorReset ||
             !steelResult.presetApplied || !steelResult.presetEditable) {
           throw new Error(`Échec du skin Bleu acier : ${JSON.stringify(steelResult)}`);
+        }
+        const [originalWidth, originalHeight] = window.getSize();
+        window.setSize(1100, 620);
+        const usabilityResult = await window.webContents.executeJavaScript(`(async () => {
+          folders.find(folder => folder.path === 'Envoyés').name = 'Envoyés';
+          localFolders = [{ id: 1, name: 'Envoyés', systemType: 'sent' }];
+          updateMailboxNavigation();
+          const navigation = document.querySelector('#sent-folder-button').textContent === 'Envoyés du compte' &&
+            document.querySelector('#sent-folder-button').dataset.folder === 'Envoyés' &&
+            !document.querySelector('.mailbox-shortcuts').textContent.includes('sur cet ordinateur') &&
+            document.querySelector('#inbox-folder-button').getAttribute('aria-current') === 'location';
+          const archiveStar = () => [...folderList.querySelectorAll('.folder-row')]
+            .find(row => row.querySelector('.nav-item')?.textContent === 'Archives').querySelector('.favorite-toggle');
+          const initialLayout = document.documentElement.dataset.layout;
+          archiveStar().click();
+          const yellowFavorite = ['standard', 'compact'].every(layout => {
+            document.documentElement.dataset.layout = layout;
+            return archiveStar().getAttribute('aria-pressed') === 'true' &&
+              getComputedStyle(archiveStar()).color === 'rgb(255, 205, 50)';
+          });
+          document.documentElement.dataset.layout = initialLayout;
+          archiveStar().click();
+          const grayWhenRemoved = archiveStar().getAttribute('aria-pressed') === 'false' &&
+            getComputedStyle(archiveStar()).color !== 'rgb(255, 205, 50)';
+          const paperclip = ['standard', 'compact'].every(layout => {
+            document.documentElement.dataset.layout = layout;
+            const indicator = messageList.querySelector('[data-id="steel-5"] .message-attachment-indicator');
+            return messageList.querySelectorAll('.message-attachment-indicator').length === 1 &&
+              indicator?.getAttribute('aria-label') === '1 pièce jointe' &&
+              indicator.getBoundingClientRect().right > indicator.parentElement.getBoundingClientRect().right - 6;
+          });
+          document.documentElement.dataset.layout = initialLayout;
+          currentSettings.groupConversations = true;
+          renderMessages();
+          const paperclipInConversation = Boolean(messageList.querySelector('[data-id="steel-0"] .message-attachment-indicator'));
+          currentSettings.groupConversations = false;
+          renderMessages();
+          unreadFilter.click();
+          for (const checkbox of messageList.querySelectorAll('input[type="checkbox"]')) checkbox.click();
+          const unread = selectedMessageIds.size === 3 && messageList.querySelectorAll('.message-row.unread').length === 3;
+          selectedMessageIds.add('steel-3');
+          const canDeselect = selectVisibleButton.textContent === 'Désélectionner les mails affichés (3)';
+          selectVisibleButton.click();
+          const deselectedVisible = selectedMessageIds.size === 1 && selectedMessageIds.has('steel-3') &&
+            !messageList.querySelector('input[type="checkbox"]:checked') &&
+            selectVisibleButton.textContent === 'Sélectionner les mails affichés (3)';
+          selectVisibleButton.click();
+          const canReselect = selectedMessageIds.size === 3 &&
+            selectVisibleButton.textContent === 'Désélectionner les mails affichés (3)';
+          unreadFilter.click();
+          searchInput.value = 'aucun résultat attendu';
+          renderMessages(searchInput.value);
+          const empty = !clearMessageSearch.hidden && messageList.textContent.includes('Aucun mail') &&
+            messageList.textContent.includes('Effacer les filtres');
+          resetMessageSearch();
+          renderMessages();
+          await openComposer({ subject: 'Test de rédaction', body: 'Ligne du message. '.repeat(400) });
+          recipientEditors.to.value = 'ok@example.test, adresse invalide';
+          const invalid = !commitRecipientEditor('to') && recipientEditors.to.getAttribute('aria-invalid') === 'true';
+          recipientEditors.to.value = '"Martin, Camille" <camille@example.test>';
+          const valid = commitRecipientEditor('to') && composeRecipients.to[0] === 'camille@example.test';
+          const copyFields = copyRecipients.hidden;
+          toggleCopyRecipients.click();
+          const copyFieldsOpen = !copyRecipients.hidden && toggleCopyRecipients.getAttribute('aria-expanded') === 'true';
+          composeBodyEditor.scrollTop = composeBodyEditor.scrollHeight;
+          const send = document.querySelector('#send-message');
+          const footer = send.textContent.includes('Envoyer') &&
+            send.getBoundingClientRect().bottom <= composeDialog.getBoundingClientRect().bottom &&
+            document.querySelector('#choose-attachments').textContent.includes('Ajouter une pièce jointe') &&
+            document.querySelector('#compose-from').textContent === 'De : demo@example.test';
+          clearTimeout(draftSaveTimer);
+          composeDialog.close();
+          const sampleMessages = messages;
+          const sampleFolders = localFolders;
+          const testFolder = { id: ${selectionFolder.id}, name: 'Sélection complète test' };
+          await selectLocalFolder(testFolder);
+          messageList.scrollTop = 300;
+          const position = messageList.scrollTop;
+          const row = [...messageList.querySelectorAll('.message-row')].find(item => item.dataset.id === ${JSON.stringify(detailedMessageId)});
+          await openMessage(row.dataset.id, row);
+          await new Promise(resolve => setTimeout(resolve, 100));
+          const compactDetails = [...messageContent.querySelectorAll('.message-items-toggle')].map(toggle => {
+            const list = toggle.previousElementSibling;
+            const visible = () => [...list.children].filter(item => !item.hidden);
+            const shownBefore = visible();
+            const rowCount = new Set(shownBefore.map(item => item.offsetTop)).size;
+            const collapsed = rowCount === 1 && toggle.textContent === '+' + (list.children.length - shownBefore.length);
+            toggle.click();
+            const expanded = visible().length === list.children.length && toggle.getAttribute('aria-expanded') === 'true';
+            toggle.click();
+            return { collapsed, expanded, foldedAgain: visible().length === shownBefore.length };
+          });
+          if (compactDetails.length !== 2 || compactDetails.some(result => Object.values(result).some(value => !value))) {
+            throw new Error('Échec du repli du lecteur : ' + JSON.stringify(compactDetails));
+          }
+          const back = messageContent.querySelector('.reader-back');
+          const narrowReader = position > 0 && back && getComputedStyle(back).display !== 'none' &&
+            getComputedStyle(messageList).visibility === 'hidden';
+          back?.click();
+          const returnToList = messageList.scrollTop === position && getComputedStyle(messageList).visibility === 'visible' &&
+            selectedFolder === 'local:' + testFolder.id;
+          viewingLocal = false;
+          selectedFolder = 'INBOX';
+          messages = sampleMessages;
+          localFolders = sampleFolders;
+          resetMessageContent();
+          renderFolders();
+          renderLocalFolders();
+          renderMessages();
+          return {
+            navigation, yellowFavorite, grayWhenRemoved, paperclip, paperclipInConversation,
+            unread, canDeselect, deselectedVisible, canReselect,
+            empty, invalid, valid, copyFields, copyFieldsOpen, footer, narrowReader, returnToList
+          };
+        })()`);
+        window.setSize(originalWidth, originalHeight);
+        if (Object.values(usabilityResult).some(result => !result)) {
+          throw new Error(`Échec des parcours simplifiés : ${JSON.stringify(usabilityResult)}`);
+        }
+        const detailWindow = new BrowserWindow({
+          width: 650, height: 700, show: false,
+          webPreferences: {
+            preload: path.join(__dirname, 'preload.js'),
+            contextIsolation: true, nodeIntegration: false, sandbox: true
+          }
+        });
+        try {
+          await detailWindow.loadFile(path.join(__dirname, '..', 'renderer', 'message-window.html'), {
+            query: { id: detailedMessageId }
+          });
+          const detailResult = await detailWindow.webContents.executeJavaScript(`(async () => {
+            for (let attempt = 0; attempt < 20 && !document.querySelector('.received-attachments'); attempt++) {
+              await new Promise(resolve => setTimeout(resolve, 25));
+            }
+            const toggles = [...document.querySelectorAll('.message-items-toggle:not([hidden])')];
+            return toggles.length === 2 && toggles.every(toggle =>
+              new Set([...toggle.previousElementSibling.children].filter(item => !item.hidden).map(item => item.offsetTop)).size === 1
+            );
+          })()`);
+          if (!detailResult) throw new Error('Échec du repli des blocs dans la fenêtre de lecture séparée.');
+          if (process.argv.includes('--capture-skin')) {
+            const detailPath = path.join(app.getPath('userData'), 'lecture-compactee.png');
+            fs.writeFileSync(detailPath, (await detailWindow.webContents.capturePage()).toPNG());
+            console.info(`Aperçu de la lecture compacte : ${detailPath}`);
+          }
+        } finally {
+          detailWindow.destroy();
         }
         const settingsTabsResult = await window.webContents.executeJavaScript(`(() => {
           const tabs = [...settingsForm.querySelectorAll('[data-settings-tab]')];
@@ -1434,6 +1621,10 @@ app.whenReady().then(async () => {
           return { release() {} };
         },
         async search() { return [...remainingUids]; },
+        async messageMove(range, destination, options) {
+          if (range !== '1' || destination !== 'INBOX' || !options.uid) throw new Error('Déplacement simulé incorrect.');
+          return { uidValidity: 43n, uidMap: new Map([[1, 7]]) };
+        },
         async messageDelete(range, options) {
           if (!options.uid) throw new Error('Suppression sans UID.');
           const batch = range.split(',').map(Number);
@@ -1460,6 +1651,17 @@ app.whenReady().then(async () => {
         if (!wrongFolderRejected || emptied.deleted !== 501 || emptied.remaining !== 0 ||
             JSON.stringify(deletedBatches) !== '[500,1]' || listMessages(smokeAccount.id, 'Trash', null).length ||
             !getMessage(replyId)) throw new Error('Échec du vidage complet de la corbeille.');
+        ImapFlow.prototype.getMailboxLock = async function () {
+          this.mailbox = { uidValidity: 42n };
+          return { release() {} };
+        };
+        const undoReference = { folder: 'Trash', remoteId: 'imap-Trash-1' };
+        const restored = await applyRemoteMessageBatch(testAccount, [undoReference], 'INBOX', '42');
+        if (restored.uidValidity !== '43' || restored.movedUids[0] !== 7) throw new Error('Échec de la correspondance des UID lors d’un déplacement.');
+        await applyRemoteMessageBatch(testAccount, [undoReference], 'INBOX', '41').then(
+          () => { throw new Error('Une UIDVALIDITY modifiée doit empêcher l’annulation.'); },
+          error => { if (!error.message.includes('Le dossier a changé')) throw error; }
+        );
         let smtpAccepted = true;
         let searchResult = [];
         let appendedCount = 0;
@@ -1492,9 +1694,13 @@ app.whenReady().then(async () => {
           }
         });
         if (smokeAccount.saveSentOnServer || !testAccount.saveSentOnServer) throw new Error('Échec de la persistance du réglage Envoyés.');
-        const outgoing = { to: 'destinataire@example.test', subject: 'Test Envoyés', body: 'Envoi simulé' };
+        const outgoing = { to: 'destinataire@example.test', bcc: 'copie-cachee@example.test', subject: 'Test Envoyés', body: 'Envoi simulé' };
+        const draft = saveDraft({ ...outgoing, accountId: testAccount.id });
+        if (getDraft(draft.id).recipientsBcc !== outgoing.bcc) throw new Error('Échec de la sauvegarde du champ Cci.');
+        deleteDraft(draft.id);
         const archived = await sendMessage(testAccount, outgoing);
         const sentMime = await simpleParser(delivered.raw);
+        if (sentMime.bcc || !delivered.envelope.to.includes(outgoing.bcc)) throw new Error('Le champ Cci doit rester dans l’enveloppe SMTP.');
         if (archived.serverCopy !== 'saved' || archived.serverCopyFolder !== 'Dossiers/Envoyés' ||
             !archived.serverCopyCached || listMessages(testAccount.id, 'Dossiers/Envoyés')[0]?.subject !== outgoing.subject ||
             searchedMessageId !== sentMime.messageId || appendedCount !== 1) throw new Error('Échec du classement ou de l’affichage chez le fournisseur.');
@@ -1997,7 +2203,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('messages:reply-all', (_event, messageId, preferredAccountId) => prepareReplyAll(messageId, preferredAccountId));
   ipcMain.handle('messages:search', (_event, criteria) => searchMessages(criteria));
   ipcMain.handle('messages:unread-count', () => countUnreadMessages());
-  ipcMain.handle('messages:get', (_event, messageId) => getMessage(messageId));
+  ipcMain.handle('messages:get', (_event, messageId) =>
+    getMessage(messageId, { loadRemoteImages: getSettings().loadRemoteImages === true }));
   ipcMain.handle('messages:open-window', (_event, messageId) => openMessageWindow(messageId));
   ipcMain.handle('messages:read-state', async (_event, messageId, isRead) => {
     const reference = getMessageReference(messageId);
@@ -2102,7 +2309,7 @@ app.whenReady().then(async () => {
     updateUnreadBadge();
     return { deleted: true };
   });
-  ipcMain.handle('messages:trash-batch', async (_event, accountId, messageIds, trashPath, permanent) => {
+  ipcMain.handle('messages:trash-batch', async (event, accountId, messageIds, trashPath, permanent) => {
     if (typeof accountId !== 'string' || !accountId || accountId === '__local__' ||
         typeof trashPath !== 'string' || !trashPath.trim() || typeof permanent !== 'boolean' ||
         !Array.isArray(messageIds) || !messageIds.length || messageIds.length > 500 ||
@@ -2121,9 +2328,13 @@ app.whenReady().then(async () => {
     const account = await getAccountWithPassword(accountId);
     const processedIds = [];
     const errors = [];
+    const reversibleMoves = [];
     for (const references of groups.values()) {
       try {
-        await applyRemoteMessageBatch(account, references, permanent ? null : trashPath);
+        const result = await applyRemoteMessageBatch(account, references, permanent ? null : trashPath);
+        if (!permanent && result.uidValidity && result.movedUids?.length) {
+          reversibleMoves.push({ destination: references[0].folder, uidValidity: result.uidValidity, uids: result.movedUids });
+        }
       } catch (error) {
         errors.push(error.message);
         continue;
@@ -2138,7 +2349,45 @@ app.whenReady().then(async () => {
       }
     }
     if (processedIds.length) updateUnreadBadge();
-    return { processedIds, errors };
+    const undoCount = reversibleMoves.reduce((count, group) => count + group.uids.length, 0);
+    const undoToken = undoCount ? crypto.randomUUID() : null;
+    if (undoToken) {
+      trashUndoRequests.set(undoToken, { senderId: event.sender.id, accountId, trashPath, reversibleMoves });
+      setTimeout(() => trashUndoRequests.delete(undoToken), trashUndoDuration).unref();
+    }
+    return { processedIds, errors, undoToken, undoCount, undoDuration: trashUndoDuration };
+  });
+  ipcMain.handle('messages:undo-trash', async (event, tokens) => {
+    if (!Array.isArray(tokens) || tokens.some(token => typeof token !== 'string')) throw new Error('Annulation invalide.');
+    const requests = [...new Set(tokens)].map(token => [token, trashUndoRequests.get(token)]);
+    let restored = 0;
+    const errors = [];
+    for (const [token, request] of requests) {
+      if (!request || request.senderId !== event.sender.id || !trashUndoRequests.delete(token)) {
+        errors.push('Le délai d’annulation est écoulé.');
+        continue;
+      }
+      const { accountId, trashPath, reversibleMoves } = request;
+      try {
+        const account = await getAccountWithPassword(accountId);
+        const affected = new Set();
+        for (const group of reversibleMoves) {
+          try {
+            const references = group.uids.map(uid => ({ folder: trashPath, remoteId: `imap-${trashPath}-${uid}` }));
+            await applyRemoteMessageBatch(account, references, group.destination, group.uidValidity);
+            restored += group.uids.length;
+            affected.add(group.destination);
+            affected.add(trashPath);
+          } catch (error) { errors.push(error.message); }
+        }
+        for (const folder of affected) {
+          try { await syncAccount(account, folder); }
+          catch (error) { errors.push(`Actualisation du dossier impossible : ${error.message}`); }
+        }
+      } catch (error) { errors.push(error.message); }
+    }
+    updateUnreadBadge();
+    return { restored, errors };
   });
   ipcMain.handle('attachments:choose', async (event) => {
     const owner = BrowserWindow.fromWebContents(event.sender);
@@ -2332,6 +2581,7 @@ app.whenReady().then(async () => {
       backgroundDim: values.backgroundDim,
       minimizeToTray: values.minimizeToTray,
       groupConversations: values.groupConversations,
+      loadRemoteImages: values.loadRemoteImages,
       grammarEndpoint: values.grammarEndpoint,
       translationEndpoint: values.translationEndpoint,
       toolbarShortcuts: values.toolbarShortcuts,

@@ -108,7 +108,13 @@ Pour Agenda et Contacts, le processus principal lit le fichier JSON OAuth de bur
 - l'analyse MIME avec `mailparser` ;
 - l'assainissement des contenus HTML avec `sanitize-html`.
 
+Le canal de lecture `messages:get` transmet la préférence d’affichage des images à l’assainisseur de `message-store.js`. Les sources HTTP et HTTPS validées deviennent des attributs `src` dans les deux lecteurs lorsque le chargement automatique est activé. Sinon, elles restent disponibles sur action de l’utilisateur. Les images incorporées restent disponibles dans les deux modes.
+
 Après un envoi SMTP, le processus principal transmet au renderer les destinataires acceptés et refusés. La copie locale dans le dossier système `Envoyés` est enregistrée avec la base SQLite et le fichier EML traités comme une seule opération. Pour les comptes IMAP dont l'option de classement chez le fournisseur est activée, le message MIME soumis à SMTP est ajouté au dossier distant après acceptation SMTP, uniquement si son Message-ID n’y est pas déjà visible. Monmail relit la copie serveur par UID. Le renderer ouvre le dossier IMAP quand cette copie a pu être chargée, ou le dossier local quand la copie locale est disponible. Les éventuels échecs de copie ou d'actualisation sont indiqués séparément de l’envoi.
+
+Le champ Cci est enregistré dans les brouillons SQLite et transmis à l’enveloppe SMTP. L’en-tête Cci est retiré du MIME avant sa transmission SMTP et son classement IMAP. La confirmation d’envoi conserve le compte et le dossier de la copie accessible pour le bouton « Voir dans Envoyés ».
+
+La mise à la corbeille IMAP peut renvoyer un jeton d’annulation à usage unique, valable quinze secondes et lié à la fenêtre d’origine. Le processus principal conserve le dossier d’origine, les UID attribués dans la corbeille et sa valeur UIDVALIDITY. Il vérifie cette valeur avant de remettre les messages dans leur dossier d’origine, puis actualise les dossiers concernés.
 
 Les opérations distantes de dossiers et de messages nécessitent IMAP. POP3 est limité par la nature du protocole et ne fournit pas ces capacités de classement serveur.
 

@@ -1,6 +1,6 @@
 {
   "name": "monmail",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "private": true,
   "description": "Client de messagerie Windows local",
   "author": "Monmail",
